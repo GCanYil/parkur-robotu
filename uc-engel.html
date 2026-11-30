@@ -357,7 +357,7 @@ function* execute(prog) {
 /* ---------- çalıştırma ---------- */
 const statusEl = document.getElementById('status'), msgEl = document.getElementById('msg');
 const runBtn = document.getElementById('run'), stepBtn = document.getElementById('step'), resetBtn = document.getElementById('reset');
-let gen = null, timer = null, running = false, usage = null, actionCount = 0, finished = false;
+let gen = null, timer = null, running = false, usage = null, actionCount = 0, finished = false, lastProg = [];
 const SPEED = { act: 420, other: 170 };
 
 function showMsg(kind, html) { msgEl.className = 'msg show ' + kind; msgEl.innerHTML = html; }
@@ -366,8 +366,8 @@ function setStatus(html) { statusEl.innerHTML = html; }
 
 function start() {
   hideMsg(); resetRobot(); clearMarks(); finished = false; actionCount = 0;
-  usage = { calls: {}, acts: {} };
-  try { const prog = parse(ta.value); gen = execute(prog); }
+  usage = { calls: {}, acts: {}, top: 0 };
+  try { const prog = parse(ta.value); lastProg = prog; gen = execute(prog); }
   catch (e) { triedOnce = true; fail(e); return false; }
   ta.readOnly = true; addTrail(robot.x, robot.y); triedOnce = true;
   return true;
@@ -385,6 +385,7 @@ function stepOnce() {
     actionCount++;
     if (actionCount > 500) { fail(new PyErr(s.line, 'Çok uzun', 'Program çok uzun sürdü; robot 500 komuttan fazla hareket etti.')); return false; }
     s.stack.forEach(n => usage.acts[n] = (usage.acts[n] || 0) + 1);
+    if (!s.stack.length) usage.top++;
     setStatus(where);
     if (s.act === 'left') { robot.dir = (robot.dir + 1) % 4; robot.turns -= 90; placeRobot(); }
     else if (s.act === 'right') { robot.dir = (robot.dir + 3) % 4; robot.turns += 90; placeRobot(); }
@@ -421,6 +422,12 @@ function hashCode(str) {
   for (let i = 0; i < 6; i++) { out += A[(i < 3 ? n : m) % 32]; if (i < 3) n = Math.floor(n / 32); else m = Math.floor(m / 32); }
   return out;
 }
+let teslimMetni = '';
+function copyTeslim() {
+  const done = () => { document.getElementById('copied').textContent = 'Kopyalandı.'; };
+  const fallback = () => { const t = document.createElement('textarea'); t.value = teslimMetni; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { document.getElementById('copied').textContent = 'Kopyalanamadı; kodu editörden kendin seçip kopyala.'; } t.remove(); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(teslimMetni).then(done, fallback); else fallback();
+}
 function normalized(src) { return src.replace(/\t/g, '    ').split('\n').map(l => l.replace(/#.*$/, '').replace(/\s+$/, '')).filter(l => l.trim()).join('\n'); }
 
 function done() {
@@ -436,7 +443,11 @@ function done() {
       return;
     }
     const code = hashCode(PARKUR.id + '\n' + normalized(ta.value));
-    showMsg('ok', `<b>Parkur tamamlandı!</b> Robot bayrağa ulaştı ve engeli <code>${good[0]}()</code> fonksiyonuyla aştın.<div class="stats">Kod satırı: ${lines} · <code>${good[0]}()</code> ${usage.calls[good[0]]} kez çağrıldı</div>Doğrulama kodu:<br><span class="vcode">${code}</span>`);
+    const funcs = lastProg.filter(p => p.type === 'def').map(d => `${d.name}(): gövdede ${d.body.length} komut, ${usage.calls[d.name] || 0} kez çağrıldı`);
+    const ozet = funcs.join(' · ') + ` · ana programda doğrudan ${usage.top} hareket komutu · ${lines} kod satırı`;
+    teslimMetni = `Parkur Robotu · ${PARKUR.id === 'uc-engel' ? 'Üç Engel' : PARKUR.id}\nDoğrulama kodu: ${code}\nÖzet: ${ozet}\n\n${ta.value.replace(/\s+$/, '')}\n`;
+    showMsg('ok', `<b>Parkur tamamlandı!</b> Robot bayrağa ulaştı ve engeli <code>${good[0]}()</code> fonksiyonuyla aştın.<div class="stats">${esc(ozet)}</div>Doğrulama kodu:<br><span class="vcode">${code}</span><div style="margin-top:12px"><button id="copyBtn" class="primary">📋 Teslim için kopyala</button> <span id="copied" class="stats"></span></div><div class="stats">Kopyaladığın metni Classroom'da bu projenin sayfasındaki "Özel yorum" alanına yapıştır; ekran görüntüsünü de ekle.</div>`);
+    document.getElementById('copyBtn').addEventListener('click', copyTeslim);
   } else {
     showMsg('ok', `<b>Parkur tamamlandı!</b> Robot bayrağa ulaştı.<div class="stats">Kod satırı: ${lines} · Robot ${actionCount} komut uyguladı</div>`);
   }
