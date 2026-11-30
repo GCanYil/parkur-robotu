@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parkur Robotu · İlk Parkur</title>
+<style>
+  :root {
+    --canvas: #181A17; --surface: #22251F; --raised: #2B3028; --border: #3C4237;
+    --text: #F1EFE6; --muted: #B7B9AE; --faint: #6E7366; --accent: #B6C85A; --moss: #657247;
+    --shell: #D2BE98; --on-accent: #171A12; --danger: #E07A5F;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: -apple-system, "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --lh: 26px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--canvas); color: var(--text); font-family: var(--sans); }
+  header { padding: 22px 28px 10px; display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  header .kicker { font: 600 13px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+  header h1 { margin: 0; font: 500 30px var(--serif); }
+  .task { padding: 0 28px 14px; color: var(--muted); font-size: 16px; line-height: 1.5; max-width: 1100px; }
+  .task code { font-family: var(--mono); color: var(--accent); font-size: .92em; }
+  main { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(360px, 1.25fr); gap: 20px; padding: 0 28px 28px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  .panel .bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .panel .bar span { font: 600 12px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+
+  /* editör */
+  .editor { position: relative; display: flex; height: 430px; font: 15px/var(--lh) var(--mono); }
+  .gutter { width: 44px; padding: 10px 8px 10px 0; text-align: right; color: var(--faint); background: #1D201B; user-select: none; overflow: hidden; }
+  .gutter div { height: var(--lh); }
+  .gutter .err { color: var(--danger); font-weight: 700; }
+  .code-wrap { position: relative; flex: 1; overflow: hidden; }
+  .hl-line { position: absolute; left: 0; right: 0; height: var(--lh); background: rgba(182,200,90,.18); border-left: 3px solid var(--accent); display: none; pointer-events: none; }
+  .hl-line.err { background: rgba(224,122,95,.18); border-left-color: var(--danger); }
+  textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--text);
+    font: inherit; padding: 10px 12px; white-space: pre; overflow: auto; tab-size: 4; caret-color: var(--accent); }
+  textarea[readonly] { color: #D9D7CD; }
+  .cmds { padding: 12px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cmds .lbl { font-size: 13px; color: var(--faint); margin-right: 4px; }
+  .chip { font: 14px var(--mono); padding: 5px 10px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); color: var(--accent); cursor: pointer; }
+  .chip:hover { border-color: var(--moss); }
+
+  /* düğmeler */
+  .actions { display: flex; gap: 10px; padding: 14px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  button { font: 600 15px var(--sans); border-radius: 10px; padding: 10px 18px; border: 1px solid var(--border); background: var(--raised); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, textarea:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* parkur */
+  .world { padding: 16px; }
+  svg.grid { width: 100%; height: auto; display: block; }
+  .cell { fill: #1D201B; stroke: var(--border); stroke-width: 1; }
+  .wall { fill: #3A4033; stroke: #4A5241; }
+  .trail { fill: rgba(182,200,90,.12); }
+  .robot { transition: transform .32s cubic-bezier(.3,.7,.3,1); }
+  .robot-rot { transition: transform .28s cubic-bezier(.3,.7,.3,1); }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .shake { animation: shake .3s 2; }
+  @keyframes walk { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  .walk { animation: walk .32s ease-in-out; }
+  @keyframes turn { 0% { transform: scaleX(1); } 50% { transform: scaleX(.15); } 100% { transform: scaleX(1); } }
+  .turning { animation: turn .28s ease-in-out; }
+  .pose { display: none; } .pose.on { display: inline; }
+  .leg-l, .leg-r { transform-box: fill-box; transform-origin: top center; }
+  .walk .leg-l { animation: legl .32s ease-in-out; } .walk .leg-r { animation: legr .32s ease-in-out; }
+  @keyframes legl { 50% { transform: rotate(14deg); } } @keyframes legr { 50% { transform: rotate(-14deg); } }
+  .status { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--border); min-height: 44px; font-size: 15px; color: var(--muted); }
+  .status code { font-family: var(--mono); color: var(--accent); }
+  .msg { margin: 0 16px 16px; padding: 14px 16px; border-radius: 12px; font-size: 15.5px; line-height: 1.5; display: none; }
+  .msg.show { display: block; }
+  .msg.err { background: rgba(224,122,95,.12); border: 1px solid rgba(224,122,95,.45); }
+  .msg.err b { color: var(--danger); }
+  .msg.ok { background: rgba(182,200,90,.12); border: 1px solid var(--moss); }
+  .msg.ok b { color: var(--accent); }
+  .msg.warn { background: rgba(210,190,152,.12); border: 1px solid rgba(210,190,152,.45); }
+  .msg.warn b { color: var(--shell); }
+  .msg code { font-family: var(--mono); color: var(--accent); }
+  .vcode { display: inline-block; margin-top: 8px; padding: 8px 14px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 700 22px var(--mono); letter-spacing: .18em; }
+  .stats { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .hint { margin: 0 14px 14px; padding: 14px 16px; border-radius: 12px; background: var(--raised); border: 1px solid var(--border); font-size: 15px; line-height: 1.55; display: none; }
+  .hint.show { display: block; }
+  .hint h4 { margin: 0 0 6px; font: 600 13px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .hint pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: #1D201B; font: 14px/1.6 var(--mono); color: var(--text); white-space: pre; overflow-x: auto; }
+  .hint .wait { color: var(--shell); }
+  .hint .neutral { margin-top: 8px; font-size: 13px; color: var(--faint); }
+  .hint code { font-family: var(--mono); color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <span class="kicker">Parkur Robotu</span>
+  <h1>İlk Parkur</h1>
+</header>
+<div class="task">Robotu bayrağa ulaştır. Robot <code>ilerle()</code> ile baktığı yöne bir kare ilerler; <code>sola_don()</code> ve <code>saga_don()</code> ile yerinde döner. Komutları alt alta yaz ve Çalıştır'a bas.</div>
+<main>
+  <section class="panel" aria-label="Kod">
+    <div class="bar"><span>Kod</span><span id="lineinfo"></span></div>
+    <div class="editor">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <div class="code-wrap">
+        <div class="hl-line" id="hl"></div>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python kodu"></textarea>
+      </div>
+    </div>
+    <div class="cmds"><span class="lbl">Komutlar (tıklayınca eklenir):</span>
+      <button class="chip" data-ins="ilerle()">ilerle()</button>
+      <button class="chip" data-ins="sola_don()">sola_don()</button>
+      <button class="chip" data-ins="saga_don()">saga_don()</button>
+    </div>
+    <div class="actions">
+      <button class="primary" id="run">▶ Çalıştır</button>
+      <button id="step">Adım adım</button>
+      <button id="reset">↺ Baştan</button>
+      <button id="hintBtn" style="margin-left:auto">💡 İpucu</button>
+    </div>
+    <div class="hint" id="hint" aria-live="polite"></div>
+  </section>
+  <section class="panel" aria-label="Parkur">
+    <div class="bar"><span>Parkur</span><span id="pos"></span></div>
+    <div class="world" id="worldbox"><svg class="grid" id="grid"></svg></div>
+    <div class="status" id="status" aria-live="polite">Kodunu yaz ve Çalıştır'a bas.</div>
+    <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  </section>
+</main>
+
+<script>
+const PARKUR = {"id": "ilk-parkur", "cols": 6, "rows": 4, "start": [0, 0, 0], "flag": [5, 2], "walls": [[0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3], [2, 1], [2, 2], [2, 3], [3, 3], [4, 0], [4, 1], [4, 3], [5, 0], [5, 1], [5, 3]], "requireFunction": false, "requireCalls": 0, "aria": "Altı sütun, dört satırlık bir parkur. Robot sol altta, doğuya bakıyor. Koridor üç kare doğuya, iki kare kuzeye, iki kare yine doğuya gidiyor; bayrak koridorun sonunda.", "starter": "# Robotu bayrağa ulaştır.\n# Kullanabileceğin komutlar: ilerle(), sola_don(), saga_don()\n\n", "hints": [{"text": "Robot önce doğuya ilerliyor. Koridorun nerede kuzeye döndüğünü bul ve oraya kadar kaç kare olduğunu say. Kuzeye döndükten sonra kaç kare çıktığını ve nerede yeniden doğuya döndüğünü de aynı şekilde say."}, {"text": "Programın başı böyle. Ardından robotu kuzeye iki kare ilerlet, yeniden doğuya döndür ve bayrağa kadar ilerlet.", "code": "ilerle()\nilerle()\nilerle()\nsola_don()", "needsRun": true}]};
+
+/* ---------- parkur çizimi ---------- */
+const C = 60, svg = document.getElementById('grid');
+const NS = 'http://www.w3.org/2000/svg';
+const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
+const walls = new Set(PARKUR.walls.map(([x, y]) => x + ',' + y));
+let robot, robotG, robotRot, trailG;
+
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function sx(x) { return x * C; } function sy(y) { return (PARKUR.rows - 1 - y) * C; }
+
+function drawWorld() {
+  svg.innerHTML = '';
+  svg.setAttribute('viewBox', `0 0 ${PARKUR.cols * C} ${PARKUR.rows * C}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', PARKUR.aria);
+  for (let y = 0; y < PARKUR.rows; y++) for (let x = 0; x < PARKUR.cols; x++) {
+    el('rect', { x: sx(x), y: sy(y), width: C, height: C, class: walls.has(x + ',' + y) ? 'cell wall' : 'cell' }, svg);
+    if (walls.has(x + ',' + y)) {
+      const g = el('g', { opacity: .5 }, svg);
+      el('line', { x1: sx(x) + 8, y1: sy(y) + 20, x2: sx(x) + 52, y2: sy(y) + 20, stroke: '#5A6350', 'stroke-width': 2 }, g);
+      el('line', { x1: sx(x) + 8, y1: sy(y) + 40, x2: sx(x) + 52, y2: sy(y) + 40, stroke: '#5A6350', 'stroke-width': 2 }, g);
+    }
+  }
+  trailG = el('g', {}, svg);
+  const [fx, fy] = PARKUR.flag;
+  const fg = el('g', { transform: `translate(${sx(fx)},${sy(fy)})` }, svg);
+  el('line', { x1: 20, y1: 12, x2: 20, y2: 50, stroke: '#F1EFE6', 'stroke-width': 3, 'stroke-linecap': 'round' }, fg);
+  el('path', { d: 'M21 13 L46 21 L21 30 Z', fill: '#B6C85A' }, fg);
+  robotG = el('g', { class: 'robot' }, svg);
+  // yerdeki yön oku (robotun baktığı yönü gösterir)
+  robotRot = el('g', { class: 'robot-rot' }, robotG);
+  el('ellipse', { cx: 0, cy: 18, rx: 15, ry: 4, fill: 'rgba(0,0,0,.35)' }, robotG);
+  el('path', { d: 'M22 -6 L29 0 L22 6 Z', fill: '#B6C85A', opacity: .9 }, robotRot);
+  bodyG = el('g', {}, robotG);
+  poses = [0, 1, 2, 3].map(d => drawPose(d, el('g', { class: 'pose' }, bodyG)));
+}
+// insansı robot: doğu/batı yandan, kuzey arkadan, güney önden görünür
+function drawPose(dir, g) {
+  const SH = '#D2BE98', DK = '#171A12', AC = '#B6C85A', MID = '#A8987A', sw = 1.6;
+  const inner = el('g', dir === 2 ? { transform: 'scale(-1,1)' } : {}, g);
+  const anim = el('g', {}, inner);
+  if (dir === 0 || dir === 2) {            // yandan
+    el('rect', { x: -5, y: 9, width: 5, height: 11, rx: 2, fill: MID, stroke: DK, 'stroke-width': sw, class: 'leg-l' }, anim);
+    el('rect', { x: 0, y: 9, width: 5, height: 11, rx: 2, fill: SH, stroke: DK, 'stroke-width': sw, class: 'leg-r' }, anim);
+    el('rect', { x: -8, y: -6, width: 16, height: 17, rx: 4, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: -2, y: -4, width: 5, height: 13, rx: 2.5, fill: MID, stroke: DK, 'stroke-width': sw }, anim);
+    el('line', { x1: -1, y1: -28, x2: -1, y2: -22, stroke: DK, 'stroke-width': 2 }, anim);
+    el('circle', { cx: -1, cy: -29, r: 2.8, fill: AC, stroke: DK, 'stroke-width': 1.2 }, anim);
+    el('rect', { x: -10, y: -23, width: 20, height: 16, rx: 5, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: 2, y: -19, width: 7, height: 6, rx: 2, fill: DK }, anim);
+    el('circle', { cx: 6, cy: -16, r: 1.8, fill: AC }, anim);
+  } else {                                  // önden ya da arkadan
+    el('rect', { x: -7, y: 9, width: 5, height: 11, rx: 2, fill: SH, stroke: DK, 'stroke-width': sw, class: 'leg-l' }, anim);
+    el('rect', { x: 2, y: 9, width: 5, height: 11, rx: 2, fill: SH, stroke: DK, 'stroke-width': sw, class: 'leg-r' }, anim);
+    el('rect', { x: -15, y: -4, width: 5, height: 13, rx: 2.5, fill: MID, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: 10, y: -4, width: 5, height: 13, rx: 2.5, fill: MID, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: -10, y: -6, width: 20, height: 17, rx: 4, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    el('line', { x1: 0, y1: -28, x2: 0, y2: -22, stroke: DK, 'stroke-width': 2 }, anim);
+    el('circle', { cx: 0, cy: -29, r: 2.8, fill: AC, stroke: DK, 'stroke-width': 1.2 }, anim);
+    el('rect', { x: -11, y: -23, width: 22, height: 16, rx: 5, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    if (dir === 3) {                        // önden: yüz ve göğüs ışığı
+      el('rect', { x: -8, y: -19, width: 16, height: 7, rx: 3, fill: DK }, anim);
+      el('circle', { cx: -4, cy: -15.5, r: 1.8, fill: AC }, anim);
+      el('circle', { cx: 4, cy: -15.5, r: 1.8, fill: AC }, anim);
+      el('circle', { cx: 0, cy: 2, r: 2.6, fill: AC, stroke: DK, 'stroke-width': 1 }, anim);
+    } else {                                // arkadan: sırt paneli
+      el('rect', { x: -5, y: -2, width: 10, height: 9, rx: 2, fill: MID, stroke: DK, 'stroke-width': 1 }, anim);
+      el('line', { x1: -6, y1: -15, x2: 6, y2: -15, stroke: DK, 'stroke-width': 1.4, opacity: .6 }, anim);
+    }
+  }
+  return { g, anim };
+}
+let bodyG, poses, shownPose = -1;
+function showPose(dir, turning) {
+  poses.forEach((p, i) => p.g.classList.toggle('on', i === dir));
+  if (turning && shownPose !== dir) { const a = poses[dir].anim; a.classList.remove('turning'); void a.getBoundingClientRect(); a.classList.add('turning'); }
+  shownPose = dir;
+}
+function walkAnim() { const a = poses[robot.dir].anim; a.classList.remove('walk'); void a.getBoundingClientRect(); a.classList.add('walk'); }
+function resetRobot() {
+  robot = { x: PARKUR.start[0], y: PARKUR.start[1], dir: PARKUR.start[2], turns: 0 };
+  robot.turns = -90 * robot.dir;
+  trailG.innerHTML = '';
+  placeRobot(true);
+}
+function placeRobot(instant) {
+  if (instant) { robotG.style.transition = 'none'; robotRot.style.transition = 'none'; }
+  robotG.style.transform = `translate(${sx(robot.x) + C / 2}px, ${sy(robot.y) + C / 2}px)`;
+  robotRot.style.transform = `rotate(${robot.turns}deg)`;
+  showPose(robot.dir, !instant);
+  if (instant) { void robotG.getBoundingClientRect(); robotG.style.transition = ''; robotRot.style.transition = ''; }
+  document.getElementById('pos').textContent = `Robot: (${robot.x}, ${robot.y}) · ${['doğuya', 'kuzeye', 'batıya', 'güneye'][robot.dir]} bakıyor`;
+}
+function addTrail(x, y) { el('rect', { x: sx(x) + 4, y: sy(y) + 4, width: C - 8, height: C - 8, rx: 8, class: 'trail' }, trailG); }
+
+/* ---------- kod editörü ---------- */
+const ta = document.getElementById('code'), gutter = document.getElementById('gutter'), hl = document.getElementById('hl');
+const KEY = 'parkur-robotu-' + PARKUR.id;
+let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
+ta.value = saved != null ? saved : PARKUR.starter;
+function updateGutter(errLine) {
+  const n = ta.value.split('\n').length;
+  let h = ''; for (let i = 1; i <= n; i++) h += `<div class="${i === errLine ? 'err' : ''}">${i}</div>`;
+  gutter.innerHTML = h; gutter.scrollTop = ta.scrollTop;
+  document.getElementById('lineinfo').textContent = countLines(ta.value) + ' kod satırı';
+}
+function countLines(src) { return src.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length; }
+ta.addEventListener('input', () => { updateGutter(); try { localStorage.setItem(KEY, ta.value); } catch (e) {} clearMarks(); });
+ta.addEventListener('scroll', () => { gutter.scrollTop = ta.scrollTop; positionHL(); });
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Tab') { e.preventDefault(); insertAtCursor('    '); }
+  else if (e.key === 'Enter') {
+    // yeni satırda girintiyi koru; iki noktayla biten satırdan sonra 4 boşluk ekle
+    e.preventDefault();
+    const s = ta.selectionStart, before = ta.value.slice(0, s), line = before.slice(before.lastIndexOf('\n') + 1);
+    let ind = line.match(/^ */)[0]; if (/:\s*$/.test(line)) ind += '    ';
+    insertAtCursor('\n' + ind);
+  }
+});
+function insertAtCursor(text) {
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  ta.setRangeText(text, s, e, 'end'); ta.dispatchEvent(new Event('input')); ta.focus();
+}
+document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+  const s = ta.selectionStart, before = ta.value.slice(0, s), line = before.slice(before.lastIndexOf('\n') + 1);
+  insertAtCursor((line.trim() ? '\n' + line.match(/^ */)[0] : '') + b.dataset.ins);
+}));
+let hlLine = 0, hlErr = false;
+function positionHL() { if (!hlLine) { hl.style.display = 'none'; return; } hl.style.display = 'block'; hl.classList.toggle('err', hlErr); hl.style.top = (10 + (hlLine - 1) * 26 - ta.scrollTop) + 'px'; }
+function markLine(n, err) {
+  hlLine = n; hlErr = !!err; positionHL();
+  const top = 10 + (n - 1) * 26; if (top < ta.scrollTop || top > ta.scrollTop + ta.clientHeight - 40) ta.scrollTop = top - 80;
+  positionHL();
+}
+function clearMarks() { hlLine = 0; positionHL(); updateGutter(); }
+
+/* ---------- küçük Python yorumlayıcısı ---------- */
+const BUILTINS = { ilerle: 'move', sola_don: 'left', saga_don: 'right' };
+const ID = '[\\p{L}_][\\p{L}\\p{N}_]*';
+const reDef = new RegExp(`^def\\s+(${ID})\\s*\\(\\s*\\)\\s*:\\s*$`, 'u');
+const reCall = new RegExp(`^(${ID})\\s*\\(\\s*\\)\\s*$`, 'u');
+const reName = new RegExp(`^(${ID})$`, 'u');
+class PyErr extends Error { constructor(line, kind, text) { super(text); this.line = line; this.kind = kind; } }
+const UNSUPPORTED = ['for', 'while', 'if', 'elif', 'else', 'print', 'return', 'import', 'range', 'input', 'break'];
+
+function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+function suggest(name, known) {
+  let best = null, bd = 3;
+  for (const k of known) { const d = name.toLowerCase() === k.toLowerCase() ? 0 : lev(name.toLowerCase(), k.toLowerCase()); if (d < bd) { bd = d; best = k; } }
+  return best ? ` Bunu mu demek istedin: <code>${best}()</code>?` : '';
+}
+
+function parseStatement(text, line) {
+  const word = (text.match(new RegExp(`^(${ID})`, 'u')) || [])[1];
+  if (word && UNSUPPORTED.includes(word)) throw new PyErr(line, 'Bu parkurda kullanılmıyor', `<code>${word}</code> bu parkurda kullanılmıyor. Burada yalnız fonksiyon tanımlayıp <code>ilerle()</code>, <code>sola_don()</code>, <code>saga_don()</code> ve kendi fonksiyonlarını çağırabilirsin.`);
+  let m = text.match(reCall);
+  if (m) return { type: 'call', name: m[1], line };
+  m = text.match(new RegExp(`^(${ID})\\s*\\((.+)\\)\\s*$`, 'u'));
+  if (m) throw new PyErr(line, 'TypeError', `<code>${m[1]}()</code> parantez içinde bir şey almıyor. Parantezleri boş bırak: <code>${m[1]}()</code>`);
+  m = text.match(reName);
+  if (m) throw new PyErr(line, 'Eksik parantez', `<code>${m[1]}</code> yazdın ama çağırmadın. Bir fonksiyonu çağırmak için adından sonra parantez yaz: <code>${m[1]}()</code>`);
+  if (new RegExp(`^(${ID})\\s*\\(\\s*$`, 'u').test(text)) throw new PyErr(line, 'SyntaxError', 'Parantez kapanmamış. Satırın sonuna <code>)</code> ekle.');
+  throw new PyErr(line, 'SyntaxError', 'Bu satırı anlayamadım. Her satırda ya bir fonksiyon tanımı (<code>def ad():</code>) ya da bir çağrı (<code>ilerle()</code>) olmalı.');
+}
+
+function parse(src) {
+  const raw = src.replace(/\t/g, '    ').split('\n');
+  const lines = [];
+  raw.forEach((t, i) => { const c = t.replace(/#.*$/, '').replace(/\s+$/, ''); if (c.trim()) lines.push({ n: i + 1, ind: c.match(/^ */)[0].length, text: c.trim() }); });
+  const prog = [];
+  for (let i = 0; i < lines.length; i++) {
+    const L = lines[i];
+    if (L.ind > 0) throw new PyErr(L.n, 'IndentationError', 'Beklenmeyen girinti. Bu satır bir fonksiyonun gövdesinde değil; başındaki boşlukları sil.');
+    if (/^def\b/.test(L.text)) {
+      const m = L.text.match(reDef);
+      if (!m) {
+        if (new RegExp(`^def\\s+${ID}\\s*\\(\\s*\\)\\s*$`, 'u').test(L.text)) throw new PyErr(L.n, 'SyntaxError', 'Tanım satırının sonunda iki nokta (<code>:</code>) eksik.');
+        if (new RegExp(`^def\\s+${ID}\\s*:\\s*$`, 'u').test(L.text)) throw new PyErr(L.n, 'SyntaxError', 'Fonksiyonun adından sonra parantez eksik: <code>def ad():</code>');
+        if (new RegExp(`^def\\s+${ID}\\s*\\(.+\\)\\s*:?\\s*$`, 'u').test(L.text)) throw new PyErr(L.n, 'SyntaxError', 'Bu parkurdaki fonksiyonların parantezi boş kalır: <code>def ad():</code>');
+        throw new PyErr(L.n, 'SyntaxError', 'Tanım satırı şöyle olmalı: <code>def ad():</code>');
+      }
+      const name = m[1];
+      if (BUILTINS[name]) throw new PyErr(L.n, 'Ad zaten kullanılıyor', `<code>${name}</code> robotun hazır komutlarından biri. Fonksiyonuna başka bir ad ver.`);
+      const body = []; let bodyInd = null, j = i + 1;
+      while (j < lines.length && lines[j].ind > 0) {
+        const B = lines[j];
+        if (bodyInd === null) bodyInd = B.ind;
+        if (B.ind > bodyInd) throw new PyErr(B.n, 'IndentationError', 'Beklenmeyen girinti. Gövdedeki bütün satırlar aynı miktarda içeriden başlamalı.');
+        if (B.ind < bodyInd) throw new PyErr(B.n, 'IndentationError', 'Girinti tutarsız. Gövdedeki bütün satırlar aynı miktarda içeriden başlamalı.');
+        if (/^def\b/.test(B.text)) throw new PyErr(B.n, 'Bu parkurda kullanılmıyor', 'Bir fonksiyonun içinde başka bir fonksiyon tanımlama. Her tanımı satır başından yaz.');
+        body.push(parseStatement(B.text, B.n)); j++;
+      }
+      if (!body.length) throw new PyErr(lines[j] ? lines[j].n : L.n + 1, 'IndentationError', `<code>def ${name}():</code> satırından sonra girintili bir gövde bekleniyordu. Gövdedeki satırları 4 boşluk içeriden yaz.`);
+      prog.push({ type: 'def', name, body, line: L.n }); i = j - 1;
+    } else if (/^define\b/.test(L.text) || /^function\b/.test(L.text)) {
+      throw new PyErr(L.n, 'SyntaxError', 'Python\'da fonksiyon tanımı <code>def</code> ile başlar.');
+    } else prog.push(parseStatement(L.text, L.n));
+  }
+  return prog;
+}
+
+function* execute(prog) {
+  const funcs = {}; const stack = [];
+  function* run(stmts) {
+    for (const s of stmts) {
+      if (s.type === 'def') { funcs[s.name] = s; yield { line: s.line, kind: 'def', name: s.name }; continue; }
+      if (BUILTINS[s.name]) { yield { line: s.line, kind: 'act', act: BUILTINS[s.name], stack: stack.slice() }; continue; }
+      const f = funcs[s.name];
+      if (!f) {
+        const later = prog.some(p => p.type === 'def' && p.name === s.name);
+        throw new PyErr(s.line, 'NameError', later
+          ? `<code>${s.name}</code> henüz tanımlı değil. Python kodu yukarıdan aşağıya okur; fonksiyonu çağırmadan önce tanımlamalısın.`
+          : `<code>${s.name}</code> tanımlı değil.` + suggest(s.name, Object.keys(BUILTINS).concat(Object.keys(funcs))));
+      }
+      if (stack.length > 30) throw new PyErr(s.line, 'RecursionError', 'Fonksiyonlar birbirini durmadan çağırıyor. Bir fonksiyonun kendisini çağırmadığından emin ol.');
+      stack.push(s.name); yield { line: s.line, kind: 'enter', name: s.name, stack: stack.slice() };
+      yield* run(f.body);
+      stack.pop(); yield { line: s.line, kind: 'exit', name: s.name, stack: stack.slice() };
+    }
+  }
+  yield* run(prog);
+}
+
+/* ---------- çalıştırma ---------- */
+const statusEl = document.getElementById('status'), msgEl = document.getElementById('msg');
+const runBtn = document.getElementById('run'), stepBtn = document.getElementById('step'), resetBtn = document.getElementById('reset');
+let gen = null, timer = null, running = false, usage = null, actionCount = 0, finished = false;
+const SPEED = { act: 420, other: 170 };
+
+function showMsg(kind, html) { msgEl.className = 'msg show ' + kind; msgEl.innerHTML = html; }
+function hideMsg() { msgEl.className = 'msg'; msgEl.innerHTML = ''; }
+function setStatus(html) { statusEl.innerHTML = html; }
+
+function start() {
+  hideMsg(); resetRobot(); clearMarks(); finished = false; actionCount = 0;
+  usage = { calls: {}, acts: {} };
+  try { const prog = parse(ta.value); gen = execute(prog); }
+  catch (e) { triedOnce = true; fail(e); return false; }
+  ta.readOnly = true; addTrail(robot.x, robot.y); triedOnce = true;
+  return true;
+}
+function stepOnce() {
+  let r;
+  try { r = gen.next(); } catch (e) { fail(e); return false; }
+  if (r.done) { done(); return false; }
+  const s = r.value; markLine(s.line);
+  const where = s.stack && s.stack.length ? `Şu an: <code>${s.stack[s.stack.length - 1]}()</code> içinde` : 'Şu an: ana programda';
+  if (s.kind === 'def') setStatus(`<code>${s.name}()</code> tanımlandı (henüz çalışmadı).`);
+  if (s.kind === 'enter') { usage.calls[s.name] = (usage.calls[s.name] || 0) + 1; setStatus(where); }
+  if (s.kind === 'exit') setStatus(where);
+  if (s.kind === 'act') {
+    actionCount++;
+    if (actionCount > 500) { fail(new PyErr(s.line, 'Çok uzun', 'Program çok uzun sürdü; robot 500 komuttan fazla hareket etti.')); return false; }
+    s.stack.forEach(n => usage.acts[n] = (usage.acts[n] || 0) + 1);
+    setStatus(where);
+    if (s.act === 'left') { robot.dir = (robot.dir + 1) % 4; robot.turns -= 90; placeRobot(); }
+    else if (s.act === 'right') { robot.dir = (robot.dir + 3) % 4; robot.turns += 90; placeRobot(); }
+    else {
+      const nx = robot.x + DX[robot.dir], ny = robot.y + DY[robot.dir];
+      if (nx < 0 || ny < 0 || nx >= PARKUR.cols || ny >= PARKUR.rows || walls.has(nx + ',' + ny)) {
+        bodyG.classList.remove('shake'); void bodyG.getBoundingClientRect(); bodyG.classList.add('shake');
+        fail(new PyErr(s.line, 'Robot çarptı', nx < 0 || ny < 0 || nx >= PARKUR.cols || ny >= PARKUR.rows ? 'Robot parkurun dışına çıkacaktı. Önündeki kare boş değil.' : 'Robot duvara çarptı. Önündeki kare bir duvar.'), true);
+        return false;
+      }
+      robot.x = nx; robot.y = ny; placeRobot(); walkAnim(); addTrail(nx, ny);
+    }
+  }
+  return s.kind === 'act' ? SPEED.act : SPEED.other;
+}
+function loop() {
+  const d = stepOnce();
+  if (d === false) return;
+  timer = setTimeout(loop, d);
+}
+function fail(e, keepRobot) {
+  stop();
+  if (!(e instanceof PyErr)) { console.error(e); e = new PyErr(0, 'Hata', 'Beklenmeyen bir hata oldu.'); }
+  if (e.line) { markLine(e.line, true); updateGutter(e.line); }
+  showMsg('err', `<b>Satır ${e.line} · ${e.kind}</b><br>${e.message}`);
+  setStatus('Program durdu.');
+}
+function stop() { clearTimeout(timer); running = false; gen = null; ta.readOnly = false; runBtn.disabled = false; stepBtn.disabled = false; runBtn.textContent = '▶ Çalıştır'; }
+
+function hashCode(str) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 ^ c, 2246822519) >>> 0; }
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let out = '', n = (h1 ^ (h2 << 7)) >>> 0, m = h2;
+  for (let i = 0; i < 6; i++) { out += A[(i < 3 ? n : m) % 32]; if (i < 3) n = Math.floor(n / 32); else m = Math.floor(m / 32); }
+  return out;
+}
+function normalized(src) { return src.replace(/\t/g, '    ').split('\n').map(l => l.replace(/#.*$/, '').replace(/\s+$/, '')).filter(l => l.trim()).join('\n'); }
+
+function done() {
+  const onFlag = robot.x === PARKUR.flag[0] && robot.y === PARKUR.flag[1];
+  const lines = countLines(ta.value);
+  stop(); finished = true; hlLine = 0; positionHL();
+  if (!onFlag) { showMsg('err', '<b>Program bitti ama robot bayrağa ulaşmadı.</b><br>Robotun durduğu yere bak ve hangi adımın eksik ya da fazla olduğunu bul.'); setStatus('Program bitti.'); return; }
+  setStatus('Program bitti.');
+  if (PARKUR.requireFunction) {
+    const good = Object.keys(usage.calls).filter(n => usage.calls[n] >= PARKUR.requireCalls && (usage.acts[n] || 0) > 0);
+    if (!good.length) {
+      showMsg('warn', `<b>Robot bayrağa ulaştı, ama proje henüz tamam değil.</b><br>Bu projede engeli aşan komutları bir fonksiyonda toplaman ve bu fonksiyonu her engelde çağırman gerekiyor. Fonksiyonun en az ${PARKUR.requireCalls} kez çağrılmalı.<div class="stats">Kod satırı: ${lines}</div>`);
+      return;
+    }
+    const code = hashCode(PARKUR.id + '\n' + normalized(ta.value));
+    showMsg('ok', `<b>Parkur tamamlandı!</b> Robot bayrağa ulaştı ve engeli <code>${good[0]}()</code> fonksiyonuyla aştın.<div class="stats">Kod satırı: ${lines} · <code>${good[0]}()</code> ${usage.calls[good[0]]} kez çağrıldı</div>Doğrulama kodu:<br><span class="vcode">${code}</span>`);
+  } else {
+    showMsg('ok', `<b>Parkur tamamlandı!</b> Robot bayrağa ulaştı.<div class="stats">Kod satırı: ${lines} · Robot ${actionCount} komut uyguladı</div>`);
+  }
+}
+
+runBtn.addEventListener('click', () => {
+  if (running) { stop(); setStatus('Durduruldu.'); return; }
+  if (!gen && !start()) return;
+  running = true; runBtn.textContent = '■ Durdur'; stepBtn.disabled = true; loop();
+});
+stepBtn.addEventListener('click', () => {
+  if (!gen) { if (finished) { /* yeni tur */ } if (!start()) return; setStatus('Adım adım: her tıklamada bir satır çalışır.'); markLine(0); return; }
+  const d = stepOnce(); if (d === false) return;
+});
+resetBtn.addEventListener('click', () => { stop(); hideMsg(); resetRobot(); clearMarks(); setStatus('Kodunu yaz ve Çalıştır\'a bas.'); finished = false; });
+
+/* ---------- ipucu (iki kademe; kod kademesi bir deneme sonrası açılır) ---------- */
+let hintLevel = 0, triedOnce = false;
+const hintEl = document.getElementById('hint');
+function esc(t) { return t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]); }
+function renderHint(waitMsg) {
+  const H = PARKUR.hints || []; let h = '';
+  for (let i = 0; i < Math.min(hintLevel, H.length); i++) {
+    h += `<h4>İpucu ${i + 1}</h4>` + (H[i].text ? `<div>${H[i].text}</div>` : '') + (H[i].code ? `<pre>${esc(H[i].code)}</pre>` : '');
+  }
+  if (waitMsg) h += `<div class="wait">${waitMsg}</div>`;
+  h += '<div class="neutral">İpucu kullanmak öğrenmenin parçası.</div>';
+  hintEl.innerHTML = h; hintEl.classList.add('show');
+}
+document.getElementById('hintBtn').addEventListener('click', () => {
+  const H = PARKUR.hints || [];
+  if (hintLevel >= H.length) { renderHint(H.length ? 'Bütün ipuçlarını gördün.' : ''); return; }
+  if (H[hintLevel].needsRun && !triedOnce) { renderHint('Bir sonraki ipucunu görmek için önce programını bir kez çalıştır.'); return; }
+  hintLevel++; renderHint();
+});
+
+drawWorld(); resetRobot(); updateGutter();
+</script>
+</body>
+</html>
