@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fonksiyon Nedir?</title>
+<style>
+  :root {
+    --canvas: #181A17; --surface: #22251F; --raised: #2B3028; --border: #3C4237;
+    --text: #F1EFE6; --muted: #B7B9AE; --faint: #6E7366; --accent: #B6C85A; --moss: #657247;
+    --shell: #D2BE98; --on-accent: #171A12;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: -apple-system, "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --ease: cubic-bezier(.2,.7,.2,1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--canvas); overflow: hidden; color: var(--text); }
+
+  #stage {
+    width: 1280px; height: 720px; position: absolute; left: 50%; top: 50%;
+    transform-origin: center center; overflow: hidden; font-family: var(--sans);
+  }
+  .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transform: translateY(14px);
+    transition: opacity .45s var(--ease), transform .45s var(--ease), visibility 0s .45s; }
+  .slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .45s var(--ease), transform .45s var(--ease); }
+
+  /* adım adım görünen öğeler */
+  [data-at] { opacity: 0; transition: opacity .45s var(--ease), transform .45s var(--ease); }
+  [data-at].on { opacity: 1; }
+  .rise[data-at] { transform: translateY(16px); } .rise[data-at].on { transform: none; }
+  .slide-in[data-at] { transform: translateX(60px); } .slide-in[data-at].on { transform: none; }
+  .pop[data-at] { transform: scale(.85); } .pop[data-at].on { transform: none; }
+  [data-gone].gone { opacity: 0 !important; }
+
+  /* başlık */
+  .kicker { position: absolute; left: 96px; top: 70px; font: 600 15px/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+  .title { position: absolute; left: 96px; top: 96px; font: 500 46px/1.15 var(--serif); color: var(--text); margin: 0; }
+
+  /* kod */
+  .code { position: absolute; font: 400 40px/1.6 var(--mono); }
+  .ln { height: 1.6em; white-space: pre; position: relative; }
+  .gap { height: .7em; }
+  .kw { color: var(--muted); } .fnn { color: var(--text); } .str { color: var(--shell); } .pn { color: var(--muted); }
+  .hl { color: var(--accent); }
+  .card { position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; }
+  .card .cap { position: absolute; left: 22px; top: 14px; font: 600 13px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+
+  /* yazarak beliren kod */
+  .type { display: inline-block; overflow: hidden; white-space: pre; vertical-align: bottom; max-width: 0; }
+  .type.on { max-width: 40ch; transition: max-width 1.1s steps(var(--n, 16), end); }
+  [data-at].type { opacity: 1; }
+
+  /* çıktı paneli */
+  .out { position: absolute; background: #10120F; border: 1px solid var(--border); border-radius: 18px; }
+  .out .bar { height: 40px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; padding-left: 18px; }
+  .out .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--border); display: block; }
+  .out .bar span { margin-left: 10px; font: 600 13px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+  .out .body { padding: 18px 26px; font: 400 36px/1.6 var(--mono); }
+  .out .ol { white-space: pre; }
+  .empty { font: italic 400 22px/1.4 var(--sans); color: var(--faint); }
+
+  /* etiketler */
+  .tag { position: absolute; font: 500 21px/1.25 var(--sans); color: var(--muted); white-space: nowrap; }
+  .tag b { color: var(--accent); font-weight: 600; }
+  .tick { position: absolute; width: 2px; background: var(--border); }
+  .brace { position: absolute; border: 2px solid var(--moss); border-right: none; border-radius: 10px 0 0 10px; }
+
+  /* açıklama blokları (T ile açılıp kapanır) */
+  .note { position: absolute; left: 96px; bottom: 56px; max-width: 760px; padding: 16px 22px 16px 54px;
+    background: rgba(34,37,31,.92); border: 1px solid var(--border); border-radius: 14px;
+    font: 400 24px/1.4 var(--sans); color: var(--text); }
+  .note::before { content: ""; position: absolute; left: 22px; top: 24px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+  .note code { font: 400 .92em var(--mono); color: var(--accent); }
+  body.no-notes .note { display: none; }
+
+  /* 1 · başlık sayfası */
+  .float { position: absolute; font: 400 30px var(--mono); color: var(--faint); opacity: .35; animation: drift 14s ease-in-out infinite alternate; }
+  @keyframes drift { from { transform: translate(0,0) rotate(-2deg); } to { transform: translate(40px,-30px) rotate(2deg); } }
+  .hero { position: absolute; left: 0; right: 0; top: 250px; text-align: center; }
+  .hero h1 { margin: 0; font: 500 96px/1.05 var(--serif); }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p { margin: 22px 0 0; font: 500 22px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .underline { display: block; margin: 26px auto 0; height: 4px; width: 0; background: var(--accent); border-radius: 4px; transition: width 1s var(--ease) .3s; }
+  .slide.active .underline { width: 180px; }
+
+  /* ok */
+  .arrow { position: absolute; height: 4px; background: var(--accent); border-radius: 4px; transform-origin: left center; transform: scaleX(0); transition: transform .7s var(--ease); }
+  .arrow::after { content: ""; position: absolute; right: -4px; top: -8px; border-left: 16px solid var(--accent); border-top: 10px solid transparent; border-bottom: 10px solid transparent; }
+  .arrow.on { transform: scaleX(1); opacity: 1; }
+  [data-at].arrow { opacity: 1; }
+
+  /* 3 · harf sayma */
+  .letters { position: absolute; display: flex; gap: 14px; }
+  .lt { width: 74px; height: 92px; border-radius: 14px; background: var(--raised); border: 1px solid var(--border);
+    display: grid; place-items: center; font: 500 44px var(--mono); color: var(--shell); position: relative;
+    opacity: 0; transform: translateY(20px); transition: opacity .35s, transform .35s var(--ease), background .3s; }
+  .lt small { position: absolute; bottom: -34px; font: 600 20px var(--sans); color: var(--accent); }
+  .counting .lt { opacity: 1; transform: none; }
+  .lt.lit { background: #33392C; border-color: var(--moss); }
+  .big5 { position: absolute; font: 600 120px/1 var(--mono); color: var(--accent); }
+
+  /* 4 · tarif kartı */
+  .mini { position: absolute; width: 330px; padding: 26px 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; }
+  .mini .nm { font: 500 40px var(--mono); }
+  .mini .what { margin-top: 10px; font: 400 22px var(--sans); color: var(--muted); }
+  .recipe { position: absolute; width: 330px; height: 250px; background: #F1EFE6; color: #22251F; border-radius: 14px; padding: 24px 28px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.45); transform: rotate(-3deg); }
+  .recipe h4 { margin: 0 0 14px; font: 600 26px var(--serif); }
+  .recipe .rl { height: 12px; border-radius: 6px; background: #D9D5C6; margin: 12px 0; }
+  .recipe .stamp { position: absolute; right: 18px; bottom: 16px; font: 700 16px var(--sans); letter-spacing: .1em; text-transform: uppercase;
+    color: #657247; border: 2px solid #657247; border-radius: 8px; padding: 6px 10px; transform: rotate(-6deg); }
+  .pill { position: absolute; padding: 12px 22px; border-radius: 999px; background: var(--raised); border: 1px solid var(--moss); font: 500 24px var(--sans); color: var(--text); }
+
+  /* 5 · tekrar */
+  .stack { position: absolute; left: 96px; top: 190px; }
+  .blk { font: 400 23px/1.45 var(--mono); padding: 10px 18px; border-radius: 12px; border: 1px solid transparent; margin-bottom: 10px; width: 420px;
+    transition: border-color .4s, background .4s, opacity .45s var(--ease), transform .45s var(--ease); }
+  .rep .blk { border-color: var(--moss); background: rgba(101,114,71,.16); }
+  .count { position: absolute; font: 600 30px var(--sans); color: var(--muted); }
+  .count b { color: var(--text); font-size: 54px; font-family: var(--mono); }
+  .collapse .blk.dup.on { opacity: .18; transform: scale(.96); }
+
+  /* 7 · girinti */
+  .indent-band { position: absolute; background: rgba(182,200,90,.16); border-left: 3px solid var(--accent); border-radius: 4px; }
+  .dim { color: var(--faint) !important; }
+
+  /* 8 · çalıştır */
+  .run { position: absolute; padding: 10px 20px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font: 700 20px var(--sans); letter-spacing: .06em; }
+  @keyframes press { 0% { transform: scale(1); } 40% { transform: scale(.9); box-shadow: 0 0 0 10px rgba(182,200,90,.25); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(182,200,90,0); } }
+  .press { animation: press .6s ease-out; }
+
+  /* 9 · çağrı yolları */
+  svg.paths { position: absolute; inset: 0; width: 1280px; height: 720px; pointer-events: none; overflow: visible; }
+  .flow { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 900; stroke-dashoffset: 900; opacity: 0; }
+  .flow.on { opacity: 1; animation: drawpath 1s var(--ease) forwards; }
+  @keyframes drawpath { to { stroke-dashoffset: 0; } }
+  .flash { animation: flash .9s ease-out; border-radius: 8px; }
+  @keyframes flash { 0% { background: rgba(182,200,90,0); } 35% { background: rgba(182,200,90,.28); } 100% { background: rgba(182,200,90,0); } }
+  .late { transition-delay: .9s !important; }
+
+  /* 10 · özet */
+  .sum { position: absolute; left: 96px; top: 200px; width: 1000px; }
+  .sum .it { display: flex; gap: 26px; align-items: flex-start; margin-bottom: 34px; }
+  .sum .no { flex: none; width: 58px; height: 58px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font: 700 26px var(--sans); }
+  .sum .tx { font: 400 30px/1.4 var(--sans); padding-top: 8px; }
+  .sum .tx code { font: 400 .9em var(--mono); color: var(--accent); }
+  .next { position: absolute; right: 96px; bottom: 64px; font: 600 22px var(--sans); color: var(--muted); }
+  .next b { color: var(--accent); }
+
+  /* ilerleme ve yardım */
+  #progress { position: fixed; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width .4s var(--ease); z-index: 5; }
+  #hud { position: fixed; right: 14px; bottom: 10px; font: 13px var(--sans); color: var(--muted); opacity: .8; z-index: 5; }
+  body.hide-hud #hud, body.hide-hud #progress { display: none; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; animation-duration: .01s !important; } }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1 · Başlık -->
+  <section class="slide" data-steps="0">
+    <span class="float" style="left:110px;top:110px">print()</span>
+    <span class="float" style="left:980px;top:140px;animation-delay:-4s">len()</span>
+    <span class="float" style="left:180px;top:560px;animation-delay:-7s">def</span>
+    <span class="float" style="left:900px;top:540px;animation-delay:-2s">selamla()</span>
+    <span class="float" style="left:620px;top:90px;animation-delay:-9s">:</span>
+    <span class="float" style="left:560px;top:610px;animation-delay:-5s">( )</span>
+    <div class="hero">
+      <h1>Fonksiyon <em>Nedir?</em></h1>
+      <span class="underline"></span>
+      <p>Python'da Fonksiyonlar · Bölüm 1</p>
+    </div>
+  </section>
+
+  <!-- 2 · print -->
+  <section class="slide" data-steps="3">
+    <div class="kicker">Tanıdık bir fonksiyon</div>
+    <h2 class="title">print</h2>
+    <div class="card" style="left:96px;top:250px;width:520px;height:170px">
+      <span class="cap">Kod</span>
+      <div class="code" style="left:30px;top:56px"><div class="ln"><span class="type" data-at="1" style="--n:16"><span class="fnn" id="p-name">print</span><span id="p-par"><span class="pn">(</span><span class="str">"Merhaba"</span><span class="pn">)</span></span></span></div></div>
+    </div>
+    <div class="arrow" data-at="2" style="left:640px;top:333px;width:110px"></div>
+    <div class="out" style="left:780px;top:250px;width:404px;height:170px">
+      <div class="bar"><i></i><i></i><i></i><span>Çıktı</span></div>
+      <div class="body"><div class="ol rise" data-at="2" style="transition-delay:.5s">Merhaba</div></div>
+    </div>
+    <div class="tick" data-at="3" data-anchor="p-name" data-off="62"></div>
+    <div class="tag" data-at="3" data-anchor="p-name" data-off="62"><b>ad</b></div>
+    <div class="tick" data-at="3" data-anchor="p-par" data-off="62"></div>
+    <div class="tag" data-at="3" data-anchor="p-par" data-off="62"><b>parantez</b></div>
+    <div class="note" data-at="2"><code>print</code>, ekrana yazı yazdıran hazır bir fonksiyon. Onu adını ve parantezlerini yazarak çağırırız.</div>
+  </section>
+
+  <!-- 3 · len -->
+  <section class="slide" data-steps="3" id="s-len">
+    <div class="kicker">Bir tanıdık daha</div>
+    <h2 class="title">len</h2>
+    <div class="card" style="left:96px;top:210px;width:460px;height:150px">
+      <span class="cap">Kod</span>
+      <div class="code" style="left:30px;top:50px"><div class="ln"><span class="type" data-at="1" style="--n:12"><span class="fnn">len</span><span class="pn">(</span><span class="str">"Defne"</span><span class="pn">)</span></span></div></div>
+    </div>
+    <div class="letters" id="letters" style="left:96px;top:420px">
+      <div class="lt">D<small>1</small></div><div class="lt">e<small>2</small></div><div class="lt">f<small>3</small></div><div class="lt">n<small>4</small></div><div class="lt">e<small>5</small></div>
+    </div>
+    <div class="arrow" data-at="3" style="left:610px;top:282px;width:300px"></div>
+    <div class="out" style="left:940px;top:210px;width:244px;height:150px">
+      <div class="bar"><i></i><i></i><i></i><span>Sonuç</span></div>
+      <div class="body"><div class="big5 pop" data-at="3" style="position:static;font-size:64px;transition-delay:.5s">5</div></div>
+    </div>
+    <div class="note" data-at="3"><code>len</code>, bir metnin kaç karakter olduğunu bulan hazır bir fonksiyon.</div>
+  </section>
+
+  <!-- 4 · ortak nokta: tarif -->
+  <section class="slide" data-steps="3">
+    <div class="kicker">Ortak noktaları</div>
+    <h2 class="title">İkisi de bir iş yapıyor</h2>
+    <div class="mini rise" data-at="1" style="left:96px;top:190px"><div class="nm">print<span class="pn">()</span></div><div class="what">ekrana yazar</div></div>
+    <div class="mini rise" data-at="1" style="left:96px;top:335px;transition-delay:.15s"><div class="nm">len<span class="pn">()</span></div><div class="what">uzunluk bulur</div></div>
+    <div class="brace" data-at="2" style="left:452px;top:200px;width:24px;height:250px;border-color:var(--accent);border-left:none;border-right:2px solid var(--accent);border-radius:0 10px 10px 0"></div>
+    <div class="pill" data-at="2" style="left:500px;top:255px">bir işi yapar</div>
+    <div class="pill" data-at="2" style="left:500px;top:345px;transition-delay:.15s">adıyla çağrılır</div>
+    <div class="recipe pop" data-at="3" style="left:850px;top:180px">
+      <h4>Tarif</h4><div class="rl" style="width:90%"></div><div class="rl" style="width:75%"></div><div class="rl" style="width:84%"></div><div class="rl" style="width:60%"></div>
+      <div class="stamp">bir kez yaz</div>
+    </div>
+    <div class="tag" data-at="3" style="left:860px;top:462px">istediğin kadar <b>uygula</b></div>
+    <div class="note" data-at="3">Fonksiyon, belirli bir işi yapan ve adıyla çağrıldığında çalışan bir kod parçasıdır. Tıpkı bir tarif gibi: bir kez yazılır, istendiğinde uygulanır.</div>
+  </section>
+
+  <!-- 5 · neden kendi fonksiyonumuz -->
+  <section class="slide" data-steps="4" id="s-rep">
+    <div class="kicker">Neden kendi fonksiyonumuz?</div>
+    <h2 class="title">Aynı satırlar, tekrar tekrar</h2>
+    <div class="stack" id="stack">
+      <div class="blk"><span class="fnn">print</span><span class="pn">(</span><span class="str">"*************"</span><span class="pn">)</span><br><span class="fnn">print</span><span class="pn">(</span><span class="str">"Hoş geldiniz!"</span><span class="pn">)</span><br><span class="fnn">print</span><span class="pn">(</span><span class="str">"*************"</span><span class="pn">)</span></div>
+      <div class="blk dup rise" data-at="2"><span class="fnn">print</span><span class="pn">(</span><span class="str">"*************"</span><span class="pn">)</span><br><span class="fnn">print</span><span class="pn">(</span><span class="str">"Hoş geldiniz!"</span><span class="pn">)</span><br><span class="fnn">print</span><span class="pn">(</span><span class="str">"*************"</span><span class="pn">)</span></div>
+      <div class="blk dup rise" data-at="2" style="transition-delay:.2s"><span class="fnn">print</span><span class="pn">(</span><span class="str">"*************"</span><span class="pn">)</span><br><span class="fnn">print</span><span class="pn">(</span><span class="str">"Hoş geldiniz!"</span><span class="pn">)</span><br><span class="fnn">print</span><span class="pn">(</span><span class="str">"*************"</span><span class="pn">)</span></div>
+    </div>
+    <div class="count" data-at="2" data-gone="4" style="left:620px;top:250px"><b>9</b> satır<br><span style="font-size:22px;font-weight:400">aynı işi üç kez yapmak için</span></div>
+    <div class="card pop" data-at="4" style="left:620px;top:230px;width:520px;height:250px">
+      <span class="cap">Kendi fonksiyonumuzla</span>
+      <div class="code" style="left:34px;top:52px;font-size:34px"><div class="ln"><span class="hl">karsila</span><span class="pn">()</span></div><div class="ln"><span class="hl">karsila</span><span class="pn">()</span></div><div class="ln"><span class="hl">karsila</span><span class="pn">()</span></div></div>
+      <div class="count" style="left:330px;top:90px"><b>3</b> satır</div>
+    </div>
+    <div class="note" data-at="4" style="left:620px;max-width:560px">Aynı işi tekrar tekrar yazmak yerine ona bir ad verip adıyla çağırabiliriz. Bunun için kendi fonksiyonumuzu tanımlarız.</div>
+  </section>
+
+  <!-- 6 · tanım satırının parçaları -->
+  <section class="slide" data-steps="4">
+    <div class="kicker">Kendi fonksiyonunu tanımlamak</div>
+    <h2 class="title">Tanım satırının dört parçası</h2>
+    <div class="code" style="left:180px;top:270px;font-size:84px"><div class="ln"><span class="kw" data-at="1" id="a-def">def</span> <span class="fnn" data-at="2" id="a-name">selamla</span><span class="pn" data-at="3" id="a-par">()</span><span class="pn" data-at="4" id="a-col">:</span></div></div>
+    <div class="tick" data-at="1" data-anchor="a-def"></div>
+    <div class="tag" data-at="1" data-anchor="a-def"><b>def</b><br><i style="font-size:18px">define: tanımla</i></div>
+    <div class="tick" data-at="2" data-anchor="a-name"></div>
+    <div class="tag" data-at="2" data-anchor="a-name"><b>fonksiyonun adı</b><br><i style="font-size:18px">sen seçersin</i></div>
+    <div class="tick" data-at="3" data-anchor="a-par"></div>
+    <div class="tag" data-at="3" data-anchor="a-par"><b>parantez</b></div>
+    <div class="tick" data-at="4" data-anchor="a-col" data-len="96"></div>
+    <div class="tag" data-at="4" data-anchor="a-col" data-len="96"><b>iki nokta</b><br><i style="font-size:18px">gövde başlıyor</i></div>
+    <div class="note" data-at="4">Tanım satırı dört parçadan oluşur: <code>def</code>, fonksiyonun adı, parantez ve iki nokta.</div>
+  </section>
+
+  <!-- 7 · gövde ve girinti -->
+  <section class="slide" data-steps="3">
+    <div class="kicker">Fonksiyonun gövdesi</div>
+    <h2 class="title">Girinti, satırın kime ait olduğunu söyler</h2>
+    <div class="indent-band" data-at="2" data-band="ind1,ind2"></div>
+    <div class="code" style="left:150px;top:210px;font-size:34px">
+      <div class="ln"><span class="kw">def</span> <span class="fnn">selamla</span><span class="pn">():</span></div>
+      <div class="ln slide-in" data-at="1"><span id="ind1">    </span><span id="b1"><span class="fnn">print</span><span class="pn">(</span><span class="str">"Merhaba!"</span><span class="pn">)</span></span></div>
+      <div class="ln slide-in" data-at="1" style="transition-delay:.15s"><span id="ind2">    </span><span class="fnn">print</span><span class="pn">(</span><span class="str">"Bugün fonksiyonları öğreniyoruz."</span><span class="pn">)</span></div>
+      <div class="gap" style="height:1.3em"></div>
+      <div class="ln rise dim" data-at="3" id="outl"><span>print</span><span>(</span><span>"Bu satır fonksiyonun dışında."</span><span>)</span></div>
+    </div>
+    <div class="tag" data-at="2" data-rightof="b1"><b>4 boşluk girinti</b> → fonksiyonun gövdesi</div>
+    <div class="tag" data-at="3" data-below="outl">girinti yok → <b>fonksiyonun dışında</b></div>
+    <div class="note" data-at="3" style="bottom:40px;left:auto;right:96px;max-width:520px">Fonksiyona ait satırlar girintiyle yazılır. Girinti bittiği yerde fonksiyon da biter.</div>
+  </section>
+
+  <!-- 8 · tanımlamak ve çağırmak -->
+  <section class="slide" data-steps="2" id="s-call">
+    <div class="kicker">Tanımlamak ≠ çağırmak</div>
+    <h2 class="title">Tarifi yazmak, yemeği pişirmek değil</h2>
+    <div class="card" style="left:96px;top:200px;width:560px;height:300px">
+      <span class="cap">Kod</span>
+      <div class="code" style="left:30px;top:56px;font-size:36px">
+        <div class="ln"><span class="kw">def</span> <span class="fnn">selamla</span><span class="pn">():</span></div>
+        <div class="ln">    <span class="fnn">print</span><span class="pn">(</span><span class="str">"Merhaba!"</span><span class="pn">)</span></div>
+        <div class="gap"></div>
+        <div class="ln"><span class="type" data-at="2" style="--n:9"><span class="hl">selamla</span><span class="pn">()</span></span></div>
+      </div>
+      <div class="run" id="run8" style="right:20px;top:14px">▶ Çalıştır</div>
+    </div>
+    <div class="out" style="left:700px;top:200px;width:484px;height:200px">
+      <div class="bar"><i></i><i></i><i></i><span>Çıktı</span></div>
+      <div class="body">
+        <div class="empty" data-at="1" data-gone="2">Çıktı boş: fonksiyon henüz çağrılmadı.</div>
+        <div class="ol rise late" data-at="2" style="margin-top:-36px">Merhaba!</div>
+      </div>
+    </div>
+    <div class="recipe" style="left:820px;top:430px;width:250px;height:150px;padding:18px 22px">
+      <h4 style="font-size:22px">Tarif</h4><div class="rl" style="width:90%"></div><div class="rl" style="width:70%"></div>
+      <div class="stamp" data-at="1" data-gone="2">yazıldı</div>
+      <div class="stamp late" data-at="2" style="background:#B6C85A;color:#171A12;border-color:#171A12">uygulandı ✓</div>
+    </div>
+    <div class="note" data-at="2" style="max-width:620px"><code>def</code> fonksiyonu yalnızca tanımlar. Fonksiyon, adıyla çağrıldığında çalışır.</div>
+  </section>
+
+  <!-- 9 · birden çok çağırmak -->
+  <section class="slide" data-steps="4" id="s-many">
+    <div class="kicker">Birden çok kez çağırmak</div>
+    <h2 class="title">Bir kez tanımla, istediğin kadar çağır</h2>
+    <div class="code" id="many-code" style="left:150px;top:200px;font-size:36px">
+      <div class="ln" id="m-def"><span class="kw">def</span> <span class="fnn">selamla</span><span class="pn">():</span></div>
+      <div class="ln" id="m-body">    <span class="fnn">print</span><span class="pn">(</span><span class="str">"Merhaba!"</span><span class="pn">)</span></div>
+      <div class="gap"></div>
+      <div class="ln rise" data-at="1" id="m-c1"><span class="hl">selamla</span><span class="pn">()</span></div>
+      <div class="ln rise" data-at="1" id="m-c2" style="transition-delay:.12s"><span class="hl">selamla</span><span class="pn">()</span></div>
+      <div class="ln rise" data-at="1" id="m-c3" style="transition-delay:.24s"><span class="hl">selamla</span><span class="pn">()</span></div>
+    </div>
+    <svg class="paths" id="many-svg"></svg>
+    <div class="out" style="left:760px;top:200px;width:424px;height:300px">
+      <div class="bar"><i></i><i></i><i></i><span>Çıktı</span></div>
+      <div class="body">
+        <div class="ol rise late" data-at="2">Merhaba!</div>
+        <div class="ol rise late" data-at="3">Merhaba!</div>
+        <div class="ol rise late" data-at="4">Merhaba!</div>
+      </div>
+    </div>
+    <div class="note" data-at="4">Her çağrıda Python tanıma gider, gövdeyi çalıştırır ve kaldığı yerden devam eder.</div>
+  </section>
+
+  <!-- 10 · özet -->
+  <section class="slide" data-steps="4">
+    <div class="kicker">Özet</div>
+    <h2 class="title">Bu videoda</h2>
+    <div class="sum">
+      <div class="it rise" data-at="1"><div class="no">1</div><div class="tx">Fonksiyon, belirli bir işi yapan ve adıyla çağrıldığında çalışan bir kod parçasıdır: <code>print</code>, <code>len</code>.</div></div>
+      <div class="it rise" data-at="2"><div class="no">2</div><div class="tx">Kendi fonksiyonumuzu <code>def ad():</code> ile tanımlarız; gövdesini girintiyle yazarız.</div></div>
+      <div class="it rise" data-at="3"><div class="no">3</div><div class="tx">Tanımlanan fonksiyon adıyla çağrılınca çalışır; istediğimiz kadar çağırabiliriz.</div></div>
+    </div>
+    <div class="next rise" data-at="4">Sıradaki: <b>1.2 Kod Alıştırması</b></div>
+  </section>
+
+</div>
+<div id="progress"></div>
+<div id="hud"></div>
+
+<script>
+  const stage = document.getElementById('stage');
+  const slides = [...document.querySelectorAll('.slide')];
+  const hud = document.getElementById('hud'), bar = document.getElementById('progress');
+  let si = 0, st = 0, scale = 1, timers = [];
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('yazi') === '0') document.body.classList.add('no-notes');
+  if (params.get('hud') === '0') document.body.classList.add('hide-hud');
+
+  function fit() {
+    scale = Math.min(innerWidth / 1280, innerHeight / 720);
+    stage.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+  }
+  function rel(el) {
+    const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { x: (r.left - s.left) / scale, y: (r.top - s.top) / scale, w: r.width / scale, h: r.height / scale };
+  }
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+  function pulse(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+  // sayfaya özel hareketler (yalnız ileri giderken oynar)
+  const hooks = {
+    's-len': {
+      2: () => {
+        const box = document.getElementById('letters'); box.classList.add('counting');
+        [...box.children].forEach((lt, i) => later(() => lt.classList.add('lit'), 350 + i * 380));
+      }
+    },
+    's-call': {
+      1: () => pulse(document.getElementById('run8'), 'press'),
+      2: () => later(() => pulse(document.getElementById('run8'), 'press'), 650)
+    },
+    's-many': { 2: () => callPath(1), 3: () => callPath(2), 4: () => callPath(3) }
+  };
+  // statik durumlar (geri gelince ya da atlayınca da doğru görünsün)
+  function staticState(slide, step, forward) {
+    if (slide.id === 's-len') {
+      const box = document.getElementById('letters');
+      box.classList.toggle('counting', step >= 2);
+      [...box.children].forEach(lt => lt.classList.toggle('lit', step >= 3 || (step === 2 && !forward)));
+    }
+    if (slide.id === 's-rep') {
+      document.getElementById('stack').classList.toggle('rep', step >= 3);
+      document.getElementById('stack').classList.toggle('collapse', step >= 4);
+    }
+    if (slide.id === 's-many') drawPaths(forward ? step - 1 : step);
+  }
+
+  function pathFor(i) {
+    const c = rel(document.getElementById('m-c' + i)), d = rel(document.getElementById('m-def'));
+    const x0 = c.x - 14, y0 = c.y + c.h / 2, y1 = d.y + d.h / 2, bend = 60 + i * 26;
+    return `M ${x0} ${y0} C ${x0 - bend} ${y0}, ${x0 - bend} ${y1}, ${x0} ${y1}`;
+  }
+  function drawPaths(step) {
+    const svg = document.getElementById('many-svg');
+    svg.innerHTML = '';
+    for (let i = 1; i <= 3; i++) {
+      if (step >= i + 1) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', pathFor(i)); p.setAttribute('class', 'flow on'); p.id = 'flow' + i;
+        p.style.animation = 'none'; p.style.strokeDashoffset = 0; p.style.opacity = .35;
+        svg.appendChild(p);
+      }
+    }
+  }
+  function callPath(i) {
+    const svg = document.getElementById('many-svg');
+    const old = document.getElementById('flow' + i); if (old) old.remove();
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', pathFor(i)); p.setAttribute('class', 'flow'); p.id = 'flow' + i;
+    svg.appendChild(p); void p.getBoundingClientRect(); p.classList.add('on');
+    pulse(document.getElementById('m-c' + i), 'flash');
+    later(() => { pulse(document.getElementById('m-def'), 'flash'); pulse(document.getElementById('m-body'), 'flash'); }, 650);
+    later(() => { p.style.transition = 'opacity .6s'; p.style.opacity = .35; }, 1500);
+  }
+
+  // dönüşümlerden (kayma, ölçek) etkilenmeyen konum
+  function relTo(el, slide) {
+    let x = 0, y = 0, n = el;
+    if (n.offsetParent === null && n.getClientRects().length === 0) return { x: 0, y: 0, w: 0, h: 0 };
+    while (n && n !== slide) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+    return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+  }
+  function layout() {
+    document.querySelectorAll('[data-anchor]').forEach(el => {
+      const slide = el.closest('.slide'), r = relTo(document.getElementById(el.dataset.anchor), slide);
+      const cx = r.x + r.w / 2, base = r.y + r.h + (+el.dataset.off || 6), len = +el.dataset.len || 26;
+      if (el.classList.contains('tick')) { el.style.left = (cx - 1) + 'px'; el.style.top = base + 'px'; el.style.height = len + 'px'; }
+      else { el.style.left = cx + 'px'; el.style.top = (base + len + 8) + 'px'; el.style.transform = 'translateX(-50%)'; el.style.textAlign = 'center'; }
+    });
+    document.querySelectorAll('[data-band]').forEach(el => {
+      const slide = el.closest('.slide'), rs = el.dataset.band.split(',').map(id => relTo(document.getElementById(id), slide));
+      const top = Math.min(...rs.map(r => r.y)), bottom = Math.max(...rs.map(r => r.y + r.h));
+      Object.assign(el.style, { left: rs[0].x + 'px', width: rs[0].w + 'px', top: top + 'px', height: (bottom - top) + 'px' });
+    });
+    document.querySelectorAll('[data-rightof]').forEach(el => {
+      const r = relTo(document.getElementById(el.dataset.rightof), el.closest('.slide'));
+      el.style.left = (r.x + r.w + 36) + 'px'; el.style.top = (r.y + r.h / 2 - 14) + 'px';
+    });
+    document.querySelectorAll('[data-below]').forEach(el => {
+      const r = relTo(document.getElementById(el.dataset.below), el.closest('.slide'));
+      el.style.left = r.x + 'px'; el.style.top = (r.y + r.h + 10) + 'px';
+    });
+  }
+  function render(forward) {
+    clearTimers();
+    slides.forEach((s, i) => s.classList.toggle('active', i === si));
+    const slide = slides[si];
+    slide.querySelectorAll('[data-at]').forEach(el => {
+      const on = st >= +el.dataset.at;
+      if (!forward) el.style.transitionDelay = '0s'; else el.style.transitionDelay = '';
+      el.classList.toggle('on', on);
+    });
+    slide.querySelectorAll('[data-gone]').forEach(el => el.classList.toggle('gone', st >= +el.dataset.gone));
+    staticState(slide, st, forward);
+    if (forward && hooks[slide.id] && hooks[slide.id][st]) hooks[slide.id][st]();
+    const total = slides.reduce((a, s) => a + +s.dataset.steps + 1, 0);
+    const done = slides.slice(0, si).reduce((a, s) => a + +s.dataset.steps + 1, 0) + st + 1;
+    bar.style.width = (done / total * 100) + '%';
+    hud.textContent = `Sayfa ${si + 1}/${slides.length} · adım ${st}/${slide.dataset.steps}   → ileri · ← geri · T yazılar ${document.body.classList.contains('no-notes') ? 'kapalı' : 'açık'} · H gizle · F tam ekran`;
+  }
+  function next() {
+    if (st < +slides[si].dataset.steps) { st++; render(true); }
+    else if (si < slides.length - 1) { si++; st = 0; render(true); }
+  }
+  function prev() {
+    if (st > 0) { st--; render(false); }
+    else if (si > 0) { si--; st = +slides[si].dataset.steps; render(false); }
+  }
+  addEventListener('keydown', e => {
+    if (['ArrowRight', ' ', 'Enter', 'PageDown'].includes(e.key)) { e.preventDefault(); next(); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }
+    else if (e.key === 'Home') { si = 0; st = 0; render(false); }
+    else if (e.key === 't' || e.key === 'T') { document.body.classList.toggle('no-notes'); render(false); }
+    else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('hide-hud');
+    else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+  });
+  addEventListener('click', e => (e.clientX < innerWidth * 0.25 ? prev() : next()));
+  addEventListener('resize', () => { fit(); layout(); render(false); });
+  const s0 = +params.get('s'), t0 = +params.get('t');
+  if (s0 >= 1 && s0 <= slides.length) { si = s0 - 1; st = Math.min(t0 || 0, +slides[si].dataset.steps); }
+  fit(); layout(); render(false);
+  document.fonts && document.fonts.ready.then(layout);
+</script>
+</body>
+</html>

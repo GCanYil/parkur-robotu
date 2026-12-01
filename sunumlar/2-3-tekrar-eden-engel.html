@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tekrar Eden Engel</title>
+<style>
+  :root {
+    --canvas: #181A17; --surface: #22251F; --raised: #2B3028; --border: #3C4237;
+    --text: #F1EFE6; --muted: #B7B9AE; --faint: #6E7366; --accent: #B6C85A; --moss: #657247;
+    --shell: #D2BE98; --on-accent: #171A12; --danger: #E07A5F;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: -apple-system, "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --ease: cubic-bezier(.2,.7,.2,1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--canvas); overflow: hidden; color: var(--text); }
+  #stage { width: 1280px; height: 720px; position: absolute; left: 50%; top: 50%; transform-origin: center center; overflow: hidden; font-family: var(--sans); }
+  .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transform: translateY(14px);
+    transition: opacity .45s var(--ease), transform .45s var(--ease), visibility 0s .45s; }
+  .slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .45s var(--ease), transform .45s var(--ease); }
+  [data-at] { opacity: 0; transition: opacity .45s var(--ease), transform .45s var(--ease); }
+  [data-at].on { opacity: 1; }
+  .rise[data-at] { transform: translateY(16px); } .rise[data-at].on { transform: none; }
+  .pop[data-at] { transform: scale(.85); } .pop[data-at].on { transform: none; }
+  .kicker { position: absolute; left: 96px; top: 70px; font: 600 15px/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+  .title { position: absolute; left: 96px; top: 96px; font: 500 46px/1.15 var(--serif); margin: 0; }
+  .note { position: absolute; left: 96px; bottom: 50px; max-width: 760px; padding: 16px 22px 16px 54px;
+    background: rgba(34,37,31,.94); border: 1px solid var(--border); border-radius: 14px; font: 400 24px/1.4 var(--sans); }
+  .note::before { content: ""; position: absolute; left: 22px; top: 24px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+  .note code, .tag code, .msg code, .tx code { font: 400 .92em var(--mono); color: var(--accent); }
+  body.no-notes .note { display: none; }
+  .tag { position: absolute; font: 500 21px/1.3 var(--sans); color: var(--muted); white-space: nowrap; }
+  .tag b { color: var(--accent); font-weight: 600; }
+  .tick { position: absolute; width: 2px; background: var(--border); }
+
+  /* küçük dünya */
+  svg.mw { position: absolute; overflow: visible; }
+  .cell { fill: #1D201B; stroke: var(--border); stroke-width: 1; }
+  .wall { fill: #3A4033; stroke: #4A5241; }
+  .trail { fill: rgba(182,200,90,.12); }
+  .robot { transition: transform .42s cubic-bezier(.3,.7,.3,1); }
+  .robot-rot { transition: transform .32s cubic-bezier(.3,.7,.3,1); }
+  .pose { display: none; } .pose.on { display: inline; }
+  .leg-l, .leg-r { transform-box: fill-box; transform-origin: top center; }
+  @keyframes walk { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } } .walk { animation: walk .42s ease-in-out; }
+  .walk .leg-l { animation: legl .42s ease-in-out; } .walk .leg-r { animation: legr .42s ease-in-out; }
+  @keyframes legl { 50% { transform: rotate(14deg); } } @keyframes legr { 50% { transform: rotate(-14deg); } }
+  @keyframes turn { 0% { transform: scaleX(1); } 50% { transform: scaleX(.15); } 100% { transform: scaleX(1); } } .turning { animation: turn .32s ease-in-out; }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } } .shake { animation: shake .3s 2; }
+
+  /* kod paneli */
+  .cp { position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 46px 0 16px; }
+  .cp .cap { position: absolute; left: 20px; top: 14px; font: 600 13px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+  .cp .ln { font: 400 26px/44px var(--mono); padding: 0 22px 0 18px; white-space: pre; border-left: 4px solid transparent; display: flex; gap: 18px; }
+  .cp .ln i { font-style: normal; color: var(--faint); width: 18px; text-align: right; font-size: 18px; }
+  .cp .ln.cur { background: rgba(182,200,90,.16); border-left-color: var(--accent); }
+  .cp .ln.bad { background: rgba(224,122,95,.16); border-left-color: var(--danger); }
+  .msg { position: absolute; padding: 14px 18px; border-radius: 12px; font: 400 21px/1.45 var(--sans); opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; }
+  .msg.show { opacity: 1; transform: none; }
+  .msg.err { background: rgba(224,122,95,.12); border: 1px solid rgba(224,122,95,.5); } .msg.err b { color: var(--danger); }
+  .msg.ok { background: rgba(182,200,90,.12); border: 1px solid var(--moss); } .msg.ok b { color: var(--accent); }
+  .status { position: absolute; font: 400 20px var(--sans); color: var(--muted); }
+  .btn { display: inline-block; padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--raised); font: 600 17px var(--sans); color: var(--text); margin-right: 8px; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  @keyframes press { 0% { transform: scale(1); } 40% { transform: scale(.9); box-shadow: 0 0 0 10px rgba(182,200,90,.25); } 100% { transform: scale(1); } } .press { animation: press .5s ease-out; }
+
+  /* 1 · başlık */
+  .hero { position: absolute; left: 0; right: 0; top: 230px; text-align: center; }
+  .hero h1 { margin: 0; font: 500 92px/1.05 var(--serif); } .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p { margin: 22px 0 0; font: 500 22px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  #walker { position: absolute; top: 470px; left: 0; width: 120px; height: 120px; transition: transform 2.6s linear; transform: translateX(-140px); }
+  .slide.active #walker.go { transform: translateX(580px); }
+
+  /* 3 · maket */
+  .mock { position: absolute; left: 96px; top: 190px; width: 760px; height: 420px; border: 1px solid var(--border); border-radius: 16px; background: #1D201B; }
+  .mock .box { position: absolute; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+  .ring { position: absolute; border: 3px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 6px rgba(182,200,90,.15); }
+
+  /* 4 · çipler */
+  .chips { position: absolute; left: 96px; display: flex; gap: 18px; }
+  .chip { font: 500 40px var(--mono); padding: 16px 26px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+  .chip.new { border-color: var(--moss); color: var(--accent); }
+  .rowlbl { position: absolute; left: 96px; font: 600 15px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+
+  /* 11 · özet */
+  .sum { position: absolute; left: 96px; top: 200px; width: 1040px; }
+  .sum .it { display: flex; gap: 26px; align-items: flex-start; margin-bottom: 34px; }
+  .sum .no { flex: none; width: 58px; height: 58px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font: 700 26px var(--sans); }
+  .sum .tx { font: 400 30px/1.4 var(--sans); padding-top: 8px; }
+  .next { position: absolute; right: 96px; bottom: 64px; font: 600 22px var(--sans); color: var(--muted); } .next b { color: var(--accent); }
+
+  .cp .ln { min-height: 44px; }
+  .cp.small .ln { font-size: 19px; line-height: 30px; min-height: 30px; }
+  .cp.small .ln i { font-size: 14px; }
+  .cp.tiny { padding-top: 40px; } .cp.tiny .ln { font-size: 15px; line-height: 30px; min-height: 30px; padding-left: 14px; }
+  .cp .ln.gb.lit { background: rgba(182,200,90,.16); border-left-color: var(--accent); }
+  .blockmark { position: absolute; left: 6px; right: 6px; height: 120px; border: 2px solid var(--accent); border-radius: 10px; background: rgba(182,200,90,.08); pointer-events: none; }
+  .counter { position: absolute; font: 600 24px var(--sans); color: var(--muted); } .counter b { font: 600 46px var(--mono); color: var(--text); }
+  .indent { display: inline-block; width: 0; transition: width .6s var(--ease); }
+  #s-def.ind .indent { width: 4ch; }
+  .hlname { color: var(--accent); }
+  .card2 { position: absolute; width: 480px; padding: 30px 32px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); }
+  .card2 .no2 { display: inline-block; margin-bottom: 14px; padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 700 18px var(--sans); }
+  .card2 b { display: block; font: 600 30px var(--serif); margin-bottom: 10px; }
+  .card2 p { margin: 0; font: 400 22px/1.45 var(--sans); color: var(--muted); }
+  #progress { position: fixed; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width .4s var(--ease); z-index: 5; }
+  #hud { position: fixed; right: 14px; bottom: 10px; font: 13px var(--sans); color: var(--muted); opacity: .8; z-index: 5; }
+  body.hide-hud #hud, body.hide-hud #progress { display: none; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; animation-duration: .01s !important; } }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1 · Başlık -->
+  <section class="slide" data-steps="0" id="s-title">
+    <div class="hero"><h1>Tekrar Eden <em>Engel</em></h1><p>Python'da Fonksiyonlar · Bölüm 2</p></div>
+    <svg id="walker" viewBox="-60 -60 120 120"></svg>
+  </section>
+
+  <!-- 2 · Yeni parkur -->
+  <section class="slide" data-steps="1" id="s-world">
+    <div class="kicker">Yeni bir parkur</div>
+    <h2 class="title">Üç basamaklı bir merdiven</h2>
+    <svg class="mw" id="w-world" style="left:96px;top:200px"></svg>
+    <div class="tag" data-at="1" style="left:560px;top:250px">Robot alttan başlıyor,<br><b>bayrak merdivenin tepesinde.</b></div>
+    <div class="tag" data-at="1" style="left:560px;top:350px">Basamakların üçü de<br><b>birbirinin aynısı.</b></div>
+  </section>
+
+  <!-- 3 · Bir basamak -->
+  <section class="slide" data-steps="2" id="s-one">
+    <div class="kicker">Bir basamak</div>
+    <h2 class="title">Bir basamağı çıkmak dört komut</h2>
+    <div class="cp" id="c-one" style="left:96px;top:200px;width:330px">
+      <span class="cap">Kod</span>
+      <div class="ln rise" data-at="1"><i>1</i>sola_don()</div><div class="ln rise" data-at="1" style="transition-delay:.1s"><i>2</i>ilerle()</div>
+      <div class="ln rise" data-at="1" style="transition-delay:.2s"><i>3</i>saga_don()</div><div class="ln rise" data-at="1" style="transition-delay:.3s"><i>4</i>ilerle()</div>
+    </div>
+    <svg class="mw" id="w-one" style="left:520px;top:200px"></svg>
+    <div class="note" data-at="2">Sola dön, bir kare çık, sağa dön, bir kare ilerle: robot bir basamak çıktı.</div>
+  </section>
+
+  <!-- 4 · Üç basamak: kopyala-yapıştır -->
+  <section class="slide" data-steps="4" id="s-copy">
+    <div class="kicker">Üç basamak</div>
+    <h2 class="title">Aynı dört satır, üç kez</h2>
+    <div class="cp small" id="c-copy" style="left:96px;top:180px;width:300px">
+      <span class="cap">Kod</span>
+      <div class="ln"><i>1</i>sola_don()</div><div class="ln"><i>2</i>ilerle()</div><div class="ln"><i>3</i>saga_don()</div><div class="ln"><i>4</i>ilerle()</div>
+      <div class="ln rise" data-at="1"><i>5</i>sola_don()</div><div class="ln rise" data-at="1"><i>6</i>ilerle()</div><div class="ln rise" data-at="1"><i>7</i>saga_don()</div><div class="ln rise" data-at="1"><i>8</i>ilerle()</div>
+      <div class="ln rise" data-at="2"><i>9</i>sola_don()</div><div class="ln rise" data-at="2"><i>10</i>ilerle()</div><div class="ln rise" data-at="2"><i>11</i>saga_don()</div><div class="ln rise" data-at="2"><i>12</i>ilerle()</div>
+      <div class="ln rise" data-at="3"><i>13</i>ilerle()</div>
+    </div>
+    <div class="counter" style="left:430px;top:190px"><b id="cnt4">4</b> satır</div>
+    <svg class="mw" id="w-copy" style="left:640px;top:200px"></svg>
+    <div class="msg ok" id="m-copy" style="left:640px;top:540px"><b>Parkur tamamlandı!</b> Ama kod uzun.</div>
+  </section>
+
+  <!-- 5 · Tekrarı fark et -->
+  <section class="slide" data-steps="3" id="s-spot">
+    <div class="kicker">Tekrarı fark et</div>
+    <h2 class="title">Hangi satırlar tekrar ediyor?</h2>
+    <div class="cp small" id="c-spot" style="left:96px;top:180px;width:300px">
+      <span class="cap">Kod</span>
+      <div class="blockmark" data-at="1" style="top:46px"></div><div class="blockmark" data-at="2" style="top:166px"></div><div class="blockmark" data-at="3" style="top:286px"></div>
+      <div class="ln"><i>1</i>sola_don()</div><div class="ln"><i>2</i>ilerle()</div><div class="ln"><i>3</i>saga_don()</div><div class="ln"><i>4</i>ilerle()</div>
+      <div class="ln"><i>5</i>sola_don()</div><div class="ln"><i>6</i>ilerle()</div><div class="ln"><i>7</i>saga_don()</div><div class="ln"><i>8</i>ilerle()</div>
+      <div class="ln"><i>9</i>sola_don()</div><div class="ln"><i>10</i>ilerle()</div><div class="ln"><i>11</i>saga_don()</div><div class="ln"><i>12</i>ilerle()</div>
+      <div class="ln"><i>13</i>ilerle()</div>
+    </div>
+    <div class="tag" data-at="1" style="left:430px;top:236px">← 1. basamak</div>
+    <div class="tag" data-at="2" style="left:430px;top:356px">← 2. basamak: <b>aynısı</b></div>
+    <div class="tag" data-at="3" style="left:430px;top:476px">← 3. basamak: <b>yine aynısı</b></div>
+    <div class="note" data-at="3" style="left:720px;top:250px;bottom:auto;max-width:460px">Aynı komut dizisi programda birden çok kez geçiyorsa, o dizi bir fonksiyon olmaya adaydır.</div>
+  </section>
+
+  <!-- 6 · Fonksiyona taşı -->
+  <section class="slide" data-steps="2" id="s-def">
+    <div class="kicker">Tekrarı bir fonksiyona taşı</div>
+    <h2 class="title">Dört satıra bir ad ver</h2>
+    <div class="cp" id="c-def" style="left:96px;top:200px;width:520px">
+      <span class="cap">Kod</span>
+      <div class="ln rise" data-at="1" id="d-head"><i>1</i><span><span style="color:var(--muted)">def</span> <span class="hlname">basamak_cik</span>():</span></div>
+      <div class="ln"><i>2</i><span class="indent" data-ind="1"></span>sola_don()</div><div class="ln"><i>3</i><span class="indent" data-ind="1"></span>ilerle()</div>
+      <div class="ln"><i>4</i><span class="indent" data-ind="1"></span>saga_don()</div><div class="ln" id="d-last"><i>5</i><span class="indent" data-ind="1"></span>ilerle()</div>
+    </div>
+    <div class="tag" data-at="2" style="left:660px;top:250px"><b>Tanım satırı</b>: fonksiyonun adı <code>basamak_cik</code></div>
+    <div class="tag" data-at="2" style="left:660px;top:330px"><b>Gövde</b>: girintili dört komut,<br>bir basamağı çıkmanın tarifi</div>
+    <div class="note" data-at="2">Adı fonksiyonun ne yaptığını anlatsın: <code>basamak_cik</code> okuyan herkes ne işe yaradığını anlar.</div>
+  </section>
+
+  <!-- 7 · Çağır -->
+  <section class="slide" data-steps="2" id="s-call">
+    <div class="kicker">Fonksiyonu çağır</div>
+    <h2 class="title">Her basamak için bir çağrı</h2>
+    <div class="cp small" id="c-call" style="left:96px;top:180px;width:340px">
+      <span class="cap">Kod</span>
+      <div class="ln"><i>1</i><span><span style="color:var(--muted)">def</span> basamak_cik():</span></div>
+      <div class="ln"><i>2</i>    sola_don()</div><div class="ln"><i>3</i>    ilerle()</div><div class="ln"><i>4</i>    saga_don()</div><div class="ln"><i>5</i>    ilerle()</div>
+      <div class="ln"><i>6</i></div>
+      <div class="ln rise" data-at="1"><i>7</i><span class="hlname">basamak_cik()</span></div><div class="ln rise" data-at="1" style="transition-delay:.1s"><i>8</i><span class="hlname">basamak_cik()</span></div>
+      <div class="ln rise" data-at="1" style="transition-delay:.2s"><i>9</i><span class="hlname">basamak_cik()</span></div><div class="ln rise" data-at="1" style="transition-delay:.3s"><i>10</i>ilerle()</div>
+    </div>
+    <svg class="mw" id="w-call" style="left:520px;top:200px"></svg>
+    <div class="status" id="st-call" style="left:520px;top:540px"></div>
+    <div class="msg ok" id="m-call" style="left:520px;top:590px"><b>Parkur tamamlandı!</b></div>
+    <div class="note" data-at="2" style="left:940px;top:220px;bottom:auto;max-width:300px">Her çağrıda Python gövdeye gider, dört komutu çalıştırır ve kaldığı yere döner.</div>
+  </section>
+
+  <!-- 8 · Kazanç -->
+  <section class="slide" data-steps="3" id="s-gain">
+    <div class="kicker">Ne kazandık?</div>
+    <h2 class="title">Daha kısa, daha kolay değişen kod</h2>
+    <div class="cp tiny rise" data-at="1" style="left:96px;top:190px;width:250px;opacity:.75">
+      <span class="cap">Fonksiyonsuz</span>
+      <div class="ln">sola_don()</div><div class="ln">ilerle()</div><div class="ln">saga_don()</div><div class="ln">ilerle()</div><div class="ln">sola_don()</div><div class="ln">ilerle()</div><div class="ln">saga_don()</div><div class="ln">ilerle()</div><div class="ln">sola_don()</div><div class="ln">ilerle()</div><div class="ln">saga_don()</div><div class="ln">ilerle()</div><div class="ln">ilerle()</div>
+    </div>
+    <div class="counter rise" data-at="1" style="left:96px;top:630px"><b>13</b> satır</div>
+    <div class="cp tiny rise" data-at="2" style="left:420px;top:190px;width:300px" id="c-gain">
+      <span class="cap">Fonksiyonla</span>
+      <div class="ln"><span><span style="color:var(--muted)">def</span> basamak_cik():</span></div><div class="ln gb">    sola_don()</div><div class="ln gb">    ilerle()</div><div class="ln gb">    saga_don()</div><div class="ln gb">    ilerle()</div>
+      <div class="ln"></div><div class="ln">basamak_cik()</div><div class="ln">basamak_cik()</div><div class="ln">basamak_cik()</div><div class="ln">ilerle()</div>
+    </div>
+    <div class="counter rise" data-at="2" style="left:420px;top:630px"><b>9</b> satır</div>
+    <div class="tag" data-at="3" style="left:780px;top:230px"><b>Bir:</b> kod kısaldı ve okunur oldu.</div>
+    <div class="tag" data-at="3" style="left:780px;top:300px"><b>İki:</b> basamağın çıkılışı değişirse<br>yalnız gövdeyi değiştirirsin;<br>üç yerde değil, <b>tek yerde.</b></div>
+  </section>
+
+  <!-- 9 · Sıra sende -->
+  <section class="slide" data-steps="2">
+    <div class="kicker">Sıra sende</div>
+    <h2 class="title">Aynı yöntem, senin engelin</h2>
+    <div class="card2 rise" data-at="1" style="left:96px;top:220px"><span class="no2">2.4</span><b>Quiz 2</b><p>Verilen kodlarda tekrar eden satırları bulacaksın.</p></div>
+    <div class="card2 rise" data-at="2" style="left:620px;top:220px"><span class="no2">2.5</span><b>Parkur Robotu Projesi</b><p>Üç Engel parkurunda engeli aşan komutları bulup bir fonksiyonda toplayacaksın.</p></div>
+  </section>
+
+  <!-- 10 · Özet -->
+  <section class="slide" data-steps="4">
+    <div class="kicker">Özet</div>
+    <h2 class="title">Bu içerikte</h2>
+    <div class="sum">
+      <div class="it rise" data-at="1"><div class="no">1</div><div class="tx">Programda aynı komut dizisi birden çok kez geçiyorsa bu bir tekrardır.</div></div>
+      <div class="it rise" data-at="2"><div class="no">2</div><div class="tx">Tekrar eden diziyi <code>def</code> ile bir fonksiyonun gövdesine taşır, her gerektiğinde fonksiyonu çağırırız.</div></div>
+      <div class="it rise" data-at="3"><div class="no">3</div><div class="tx">Kod kısalır, okunur olur; bir değişiklik tek yerde yapılır.</div></div>
+    </div>
+    <div class="next rise" data-at="4">Sıradaki: <b>2.4 Quiz 2</b></div>
+  </section>
+
+</div>
+
+<div id="progress"></div>
+<div id="hud"></div>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function drawPose(dir, g) {
+  const SH = '#D2BE98', DK = '#171A12', AC = '#B6C85A', MID = '#A8987A', sw = 1.6;
+  const inner = el('g', dir === 2 ? { transform: 'scale(-1,1)' } : {}, g);
+  const anim = el('g', {}, inner);
+  if (dir === 0 || dir === 2) {            // yandan
+    el('rect', { x: -5, y: 9, width: 5, height: 11, rx: 2, fill: MID, stroke: DK, 'stroke-width': sw, class: 'leg-l' }, anim);
+    el('rect', { x: 0, y: 9, width: 5, height: 11, rx: 2, fill: SH, stroke: DK, 'stroke-width': sw, class: 'leg-r' }, anim);
+    el('rect', { x: -8, y: -6, width: 16, height: 17, rx: 4, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: -2, y: -4, width: 5, height: 13, rx: 2.5, fill: MID, stroke: DK, 'stroke-width': sw }, anim);
+    el('line', { x1: -1, y1: -28, x2: -1, y2: -22, stroke: DK, 'stroke-width': 2 }, anim);
+    el('circle', { cx: -1, cy: -29, r: 2.8, fill: AC, stroke: DK, 'stroke-width': 1.2 }, anim);
+    el('rect', { x: -10, y: -23, width: 20, height: 16, rx: 5, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: 2, y: -19, width: 7, height: 6, rx: 2, fill: DK }, anim);
+    el('circle', { cx: 6, cy: -16, r: 1.8, fill: AC }, anim);
+  } else {                                  // önden ya da arkadan
+    el('rect', { x: -7, y: 9, width: 5, height: 11, rx: 2, fill: SH, stroke: DK, 'stroke-width': sw, class: 'leg-l' }, anim);
+    el('rect', { x: 2, y: 9, width: 5, height: 11, rx: 2, fill: SH, stroke: DK, 'stroke-width': sw, class: 'leg-r' }, anim);
+    el('rect', { x: -15, y: -4, width: 5, height: 13, rx: 2.5, fill: MID, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: 10, y: -4, width: 5, height: 13, rx: 2.5, fill: MID, stroke: DK, 'stroke-width': sw }, anim);
+    el('rect', { x: -10, y: -6, width: 20, height: 17, rx: 4, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    el('line', { x1: 0, y1: -28, x2: 0, y2: -22, stroke: DK, 'stroke-width': 2 }, anim);
+    el('circle', { cx: 0, cy: -29, r: 2.8, fill: AC, stroke: DK, 'stroke-width': 1.2 }, anim);
+    el('rect', { x: -11, y: -23, width: 22, height: 16, rx: 5, fill: SH, stroke: DK, 'stroke-width': sw }, anim);
+    if (dir === 3) {                        // önden: yüz ve göğüs ışığı
+      el('rect', { x: -8, y: -19, width: 16, height: 7, rx: 3, fill: DK }, anim);
+      el('circle', { cx: -4, cy: -15.5, r: 1.8, fill: AC }, anim);
+      el('circle', { cx: 4, cy: -15.5, r: 1.8, fill: AC }, anim);
+      el('circle', { cx: 0, cy: 2, r: 2.6, fill: AC, stroke: DK, 'stroke-width': 1 }, anim);
+    } else {                                // arkadan: sırt paneli
+      el('rect', { x: -5, y: -2, width: 10, height: 9, rx: 2, fill: MID, stroke: DK, 'stroke-width': 1 }, anim);
+      el('line', { x1: -6, y1: -15, x2: 6, y2: -15, stroke: DK, 'stroke-width': 1.4, opacity: .6 }, anim);
+    }
+  }
+  return { g, anim };
+}
+
+
+/* ---------- küçük dünya ---------- */
+const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
+class MW {
+  constructor(id, cfg) {
+    this.svg = document.getElementById(id); this.c = cfg; const C = this.C = cfg.cell || 80;
+    this.walls = new Set((cfg.walls || []).map(w => w.join(',')));
+    this.svg.setAttribute('width', cfg.cols * C); this.svg.setAttribute('height', cfg.rows * C);
+    this.svg.setAttribute('viewBox', `0 0 ${cfg.cols * C} ${cfg.rows * C}`);
+    for (let y = 0; y < cfg.rows; y++) for (let x = 0; x < cfg.cols; x++) {
+      const w = this.walls.has(x + ',' + y);
+      el('rect', { x: x * C, y: this.sy(y), width: C, height: C, class: w ? 'cell wall' : 'cell' }, this.svg);
+      if (w) { const g = el('g', { opacity: .5 }, this.svg); [.33, .66].forEach(f => el('line', { x1: x * C + 10, y1: this.sy(y) + C * f, x2: x * C + C - 10, y2: this.sy(y) + C * f, stroke: '#5A6350', 'stroke-width': 2 }, g)); }
+    }
+    this.trail = el('g', {}, this.svg);
+    if (cfg.flag) { const [fx, fy] = cfg.flag, s = C / 60; const fg = el('g', { transform: `translate(${fx * C},${this.sy(fy)}) scale(${s})` }, this.svg);
+      el('line', { x1: 20, y1: 12, x2: 20, y2: 50, stroke: '#F1EFE6', 'stroke-width': 3, 'stroke-linecap': 'round' }, fg); el('path', { d: 'M21 13 L46 21 L21 30 Z', fill: '#B6C85A' }, fg); }
+    this.rg = el('g', { class: 'robot' }, this.svg);
+    const sc = el('g', { transform: `scale(${C / 60})` }, this.rg);
+    this.rot = el('g', { class: 'robot-rot' }, sc);
+    el('ellipse', { cx: 0, cy: 18, rx: 15, ry: 4, fill: 'rgba(0,0,0,.35)' }, sc);
+    el('path', { d: 'M22 -6 L29 0 L22 6 Z', fill: '#B6C85A', opacity: .9 }, this.rot);
+    this.body = el('g', {}, sc);
+    this.poses = [0, 1, 2, 3].map(d => drawPose(d, el('g', { class: 'pose' }, this.body)));
+    this.reset();
+  }
+  sy(y) { return (this.c.rows - 1 - y) * this.C; }
+  reset() { const [x, y, d] = this.c.start; this.s = { x, y, dir: d, turns: -90 * d }; this.trail.innerHTML = ''; this.place(true); this.addTrail(); }
+  addTrail() { el('rect', { x: this.s.x * this.C + 5, y: this.sy(this.s.y) + 5, width: this.C - 10, height: this.C - 10, rx: 10, class: 'trail' }, this.trail); }
+  place(instant) {
+    if (instant) { this.rg.style.transition = 'none'; this.rot.style.transition = 'none'; }
+    this.rg.style.transform = `translate(${this.s.x * this.C + this.C / 2}px, ${this.sy(this.s.y) + this.C / 2}px)`;
+    this.rot.style.transform = `rotate(${this.s.turns}deg)`;
+    this.poses.forEach((p, i) => p.g.classList.toggle('on', i === this.s.dir));
+    if (instant) { void this.rg.getBoundingClientRect(); this.rg.style.transition = ''; this.rot.style.transition = ''; }
+  }
+  kick(node, cls) { node.classList.remove(cls); void node.getBoundingClientRect(); node.classList.add(cls); }
+  // komut uygula; animate=false ise anında
+  apply(cmd, animate) {
+    const s = this.s;
+    if (cmd === 'left' || cmd === 'right') { s.dir = cmd === 'left' ? (s.dir + 1) % 4 : (s.dir + 3) % 4; s.turns += cmd === 'left' ? -90 : 90; this.place(!animate); if (animate) this.kick(this.poses[s.dir].anim, 'turning'); return true; }
+    if (cmd === 'move') {
+      const nx = s.x + DX[s.dir], ny = s.y + DY[s.dir];
+      if (nx < 0 || ny < 0 || nx >= this.c.cols || ny >= this.c.rows || this.walls.has(nx + ',' + ny)) { if (animate) this.kick(this.body, 'shake'); return false; }
+      s.x = nx; s.y = ny; this.place(!animate); this.addTrail(); if (animate) this.kick(this.poses[s.dir].anim, 'walk'); return true;
+    }
+    return true;
+  }
+}
+const STAIRS = { cols: 5, rows: 4, cell: 80, walls: [[1, 0], [2, 0], [2, 1], [3, 0], [3, 1], [3, 2], [4, 0], [4, 1], [4, 2]], flag: [4, 3], start: [0, 0, 0] };
+const W = {
+  world: new MW('w-world', STAIRS), one: new MW('w-one', STAIRS), copy: new MW('w-copy', STAIRS), call: new MW('w-call', STAIRS)
+};
+(() => { const w = document.getElementById('walker'); const sc = el('g', { transform: 'scale(1.7)' }, w); el('ellipse', { cx: 0, cy: 18, rx: 15, ry: 4, fill: 'rgba(0,0,0,.35)' }, sc); const ps = [0].map(d => drawPose(d, el('g', { class: 'pose on' }, sc))); window._walkerAnim = ps[0].anim; })();
+
+const STEP = ['left', 'move', 'right', 'move'];
+const copyRun = [0, 1, 2].flatMap(k => STEP.map((c, i) => [k * 4 + i, c])).concat([[12, 'move']]);
+// çağrılı program: [satır, komut, durum]
+const callRun = [[0, 'none', '<code>basamak_cik()</code> tanımlandı (henüz çalışmadı).']];
+[6, 7, 8].forEach(ln => {
+  callRun.push([ln, 'none', 'Şu an: <code>basamak_cik()</code> çağrıldı']);
+  STEP.forEach((c, i) => callRun.push([1 + i, c, 'Şu an: <code>basamak_cik()</code> içinde']));
+  callRun.push([ln, 'none', 'Şu an: ana programda']);
+});
+callRun.push([9, 'move', 'Şu an: ana programda']);
+const scripts = {
+  's-one': { world: 'one', code: 'c-one', steps: { 2: STEP.map((c, i) => [i, c]) } },
+  's-copy': { world: 'copy', code: 'c-copy', steps: { 4: copyRun }, msg: { at: 4, id: 'm-copy' }, fast: true },
+  's-call': { world: 'call', code: 'c-call', steps: { 2: callRun }, msg: { at: 2, id: 'm-call' }, status: 'st-call', fast: true },
+  's-world': { world: 'world', steps: {} }
+};
+function codeLines(id) { return id ? [...document.querySelectorAll('#' + id + ' .ln')] : []; }
+function mark(id, i, bad) { codeLines(id).forEach((l, k) => { l.classList.toggle('cur', k === i && !bad); l.classList.toggle('bad', k === i && !!bad); }); }
+function setInstant(sc, step) {
+  const w = W[sc.world]; w.reset(); let last = -1, st = '';
+  for (let k = 1; k <= step; k++) (sc.steps[k] || []).forEach(([ln, cmd, s]) => { if (cmd !== 'none') w.apply(cmd, false); last = ln; if (s) st = s; });
+  mark(sc.code, step > 0 && last >= 0 && sc.steps[step] ? last : -1);
+  if (sc.status) document.getElementById(sc.status).innerHTML = step >= 2 ? 'Program bitti.' : '';
+  if (sc.msg) document.getElementById(sc.msg.id).classList.toggle('show', step >= sc.msg.at);
+}
+function animateStep(sc, step) {
+  setInstant(sc, step - 1);
+  if (sc.msg) document.getElementById(sc.msg.id).classList.remove('show');
+  const seq = sc.steps[step] || []; const w = W[sc.world]; let t = 200;
+  seq.forEach(([ln, cmd, s]) => {
+    later(() => { mark(sc.code, ln); if (cmd !== 'none') w.apply(cmd, true); if (s && sc.status) document.getElementById(sc.status).innerHTML = s; }, t);
+    t += cmd === 'none' ? 330 : (cmd === 'move' ? (sc.fast ? 520 : 620) : (sc.fast ? 420 : 480));
+  });
+  later(() => { if (sc.msg) document.getElementById(sc.msg.id).classList.add('show'); if (sc.status) document.getElementById(sc.status).innerHTML = 'Program bitti.'; mark(sc.code, -1); }, t);
+}
+
+/* ---------- sunum motoru ---------- */
+const stage = document.getElementById('stage'), slides = [...document.querySelectorAll('.slide')];
+const hud = document.getElementById('hud'), bar = document.getElementById('progress');
+let si = 0, st = 0, scale = 1, timers = [];
+const params = new URLSearchParams(location.search);
+if (params.get('yazi') === '0') document.body.classList.add('no-notes');
+if (params.get('hud') === '0') document.body.classList.add('hide-hud');
+function fit() { scale = Math.min(innerWidth / 1280, innerHeight / 720); stage.style.transform = 'translate(-50%, -50%) scale(' + scale + ')'; }
+function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+function pulse(e, cls) { e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); }
+function render(forward) {
+  timers.forEach(clearTimeout); timers = [];
+  slides.forEach((s, i) => s.classList.toggle('active', i === si));
+  const slide = slides[si];
+  slide.querySelectorAll('[data-at]').forEach(e => { e.style.transitionDelay = forward ? '' : '0s'; e.classList.toggle('on', st >= +e.dataset.at); });
+  const sc = scripts[slide.id];
+  if (sc) { if (forward && sc.steps[st]) animateStep(sc, st); else setInstant(sc, st); }
+  if (slide.id === 's-copy') document.getElementById('cnt4').textContent = st >= 3 ? 13 : st >= 2 ? 12 : st >= 1 ? 8 : 4;
+  if (slide.id === 's-def') slide.classList.toggle('ind', st >= 1);
+  if (slide.id === 's-gain') slide.querySelectorAll('.gb').forEach(l => l.classList.toggle('lit', st >= 3));
+  if (slide.id === 's-title') { const w = document.getElementById('walker'); w.classList.remove('go'); w.style.transition = 'none'; void w.offsetWidth; w.style.transition = '';
+    later(() => { w.classList.add('go'); const loop = () => { pulse(window._walkerAnim, 'walk'); }; for (let i = 0; i < 6; i++) later(loop, i * 430); }, 300); }
+  const total = slides.reduce((a, s) => a + +s.dataset.steps + 1, 0);
+  const done = slides.slice(0, si).reduce((a, s) => a + +s.dataset.steps + 1, 0) + st + 1;
+  bar.style.width = (done / total * 100) + '%';
+  hud.textContent = `Sayfa ${si + 1}/${slides.length} · adım ${st}/${slide.dataset.steps}   → ileri · ← geri · T yazılar ${document.body.classList.contains('no-notes') ? 'kapalı' : 'açık'} · H gizle · F tam ekran`;
+}
+function next() { if (st < +slides[si].dataset.steps) { st++; render(true); } else if (si < slides.length - 1) { si++; st = 0; render(true); } }
+function prev() { if (st > 0) { st--; render(false); } else if (si > 0) { si--; st = +slides[si].dataset.steps; render(false); } }
+addEventListener('keydown', e => {
+  if (['ArrowRight', ' ', 'Enter', 'PageDown'].includes(e.key)) { e.preventDefault(); next(); }
+  else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }
+  else if (e.key === 'Home') { si = 0; st = 0; render(false); }
+  else if (e.key === 't' || e.key === 'T') { document.body.classList.toggle('no-notes'); render(false); }
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('hide-hud');
+  else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+addEventListener('click', e => (e.clientX < innerWidth * 0.25 ? prev() : next()));
+addEventListener('resize', fit);
+const s0 = +params.get('s'), t0 = +params.get('t');
+if (s0 >= 1 && s0 <= slides.length) { si = s0 - 1; st = Math.min(t0 || 0, +slides[si].dataset.steps); }
+fit(); render(false);
+</script>
+</body>
+</html>
